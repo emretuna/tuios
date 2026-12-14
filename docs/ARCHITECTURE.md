@@ -1155,4 +1155,5 @@ is in [protocol.md](protocol.md#files-and-transfers).
 - [Keybindings Reference](KEYBINDINGS.md): Complete keyboard shortcut reference
 - [Configuration Guide](CONFIGURATION.md): Customize keybindings and settings
 - [CLI Reference](CLI_REFERENCE.md): Command-line options and flags
+- [Bots](BOTS.md): Stored agent definitions the daemon runs on triggers
 - [README](../README.md): Project overview

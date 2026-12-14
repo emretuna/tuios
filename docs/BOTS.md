@@ -3,7 +3,7 @@
 A bot is a stored agent definition: a manifest, a soul and a memory, plus
 triggers that start it. The daemon runs the bot in its own pane and records
 what happened. Manage bots with `tuios bot …`, from the Bots overlay
-(command palette: **Bots: open**), or by editing their files — the daemon
+(`ctrl+b B`, or command palette: **Bots: open**), or by editing their files — the daemon
 re-reads them, so hand edits apply within a second.
 
 ## Where bots live
@@ -121,8 +121,7 @@ bots) and `quiet_hours` (same format as per-bot). See
 
 ## Templates
 
-`tuios bot templates` lists six built-in templates (coding,
-planning and releases). A template is a folder with `template.toml`,
+`tuios bot templates` lists six built-in templates — coding: `bug-investigator`, `ci-triage`, `pr-review`; planning: `daily-standup`, `repo-hygiene`; releases: `release-notes`. A template is a folder with `template.toml`,
 `SOUL.md` and `MEMORY.md`:
 
 ```toml
@@ -179,17 +178,16 @@ Shell hooks (`[hooks]`) for bot runs: `bot-run-started`,
 ## CLI
 
 ```
-tuios bot templates [--category C] [--json]
-tuios bot new <id> [--template T] [--runtime tui|acp|codex] [--agent A]
-  [--schedule SPEC | --cron EXPR | --every DUR | --at TS]
-  [--grant G …] [--arg k=v …] [--disabled] [--json]
+tuios bot templates [--category <category>] [--json]
+tuios bot new <id> [--template <id>] [--runtime <mode>] [--agent <cli>] [--preset <name>] [--model <model>] [--effort <effort>] [--permission-mode <mode>] [--cwd <dir>] [--session <session>] [--isolation <mode>] [--base-branch <branch>] [--schedule <spec> | --cron <expr> | --every <duration> | --at <timestamp>] [--timeout <duration>] [--grant <grant>] [--arg <key=value>] [--disabled] [--json]
 tuios bot ls [--json]
 tuios bot info <id> [--json]
-tuios bot run <id> [--prompt "…"] [--cwd DIR] [--wait] [--json]
-tuios bot stop <id> [--run RUN_ID] [--json]
-tuios bot enable|disable <id> [--json]
-tuios bot edit <id> [--soul|--memory]
-tuios bot logs <id> [--limit N] [--json]
+tuios bot run <id> [--prompt <text>] [--cwd <dir>] [--wait] [--wait-timeout <duration>] [--json]
+tuios bot stop <id> [--run <run-id>] [--json]
+tuios bot enable <id> [--json]
+tuios bot disable <id> [--json]
+tuios bot edit <id> [--soul] [--memory]
+tuios bot logs <id> [--limit <n>] [--json]
 tuios bot rm <id> [--yes] [--json]
 ```
 

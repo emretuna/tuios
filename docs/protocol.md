@@ -1944,6 +1944,7 @@ Over a link, these verbs need `list`.
 ### Bots
 
 Stored agent definitions the daemon runs on triggers: [`list-bots`](protocol-verbs.md#list-bots), [`get-bot`](protocol-verbs.md#get-bot), [`list-bot-templates`](protocol-verbs.md#list-bot-templates), [`create-bot`](protocol-verbs.md#create-bot), [`update-bot`](protocol-verbs.md#update-bot), [`delete-bot`](protocol-verbs.md#delete-bot), [`enable-bot`](protocol-verbs.md#enable-bot), [`disable-bot`](protocol-verbs.md#disable-bot), [`run-bot`](protocol-verbs.md#run-bot), [`stop-bot-run`](protocol-verbs.md#stop-bot-run), [`list-bot-runs`](protocol-verbs.md#list-bot-runs).
+See [BOTS.md](BOTS.md) for definitions, triggers and grants.
 
 ### The Inbox, the queue and review
 
@@ -8867,6 +8868,8 @@ Event types:
 | `option-set` | `set-option` recorded a value for a session. `key` is the option's path and `value` the value. It fires whether or not an attached client applied the value. Opt-in: only a subscription whose `types` names it receives it. | `session`, `key`, `value` |
 | `tml-surface` | A TML surface opened, changed or closed, for a client that draws it from verbs (guios), which gets no attach pushes. `tml_surface` has `surface`, `title`, `version`, `doc_version`, `ops` (the JSON Patch on the state that made `version` from `version` - 1, when a patch did and it is at most 64 KiB) and `closed`. A client that holds `version` - 1 applies `ops`; any other reads the surface with `tml-get`, which a changed `doc_version` also asks for. `window` is the TML window. Opt-in, and not kept for replay: a resume over one is marked with a `gap` |
 | `plugin-ui` | What the native plugins of this machine ask of the person and show, for a client that draws them from verbs (guios), which gets no attach pushes. `plugin_ui` has `asks` (each plugin that waits for approval: `id`, `name`, `version`, `source`, `trust`, `grants` and `runs`, as the approval dialog shows them; answer with the herdr method `plugin.approve`) and `cells` (each dock cell: `plugin`, `id`, `side`, `text`, `action` and `pane`), both in full on each change, or `notice` and `level` for one message from a plugin. A subscription that names it gets the state at once. It reaches only a subscriber outside every pane and not over a link. Opt-in |
+| `bot-run` | A bot run started or its status changed. `bot_status` is `running`, `done`, `errored`, `stopped`, `timeout` or `paused`. | `bot_id`, `bot_run_id`, `bot_status` |
+| `bot-changed` | A bot definition changed: `bot_status` is `created`, `updated`, `deleted`, `enabled` or `disabled`. | `bot_id`, `bot_status` |
 
 ### What fires when
 

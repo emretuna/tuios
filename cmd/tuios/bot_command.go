@@ -78,7 +78,7 @@ func newBotCommand() *cobra.Command {
 		Long: `A bot is a stored agent definition with a task, a soul and a memory,
 plus triggers that start it: manually, on an interval, on a cron
 schedule, once, or when an event happens. Bots live in
-<configDir>/bots/<id>/ as bot.toml, SOUL.md and MEMORY.md. See BOTS.md.`,
+<configDir>/bots/<id>/ as bot.toml, SOUL.md and MEMORY.md. See docs/BOTS.md.`,
 	}
 	cmd.AddCommand(
 		newBotTemplatesCommand(),

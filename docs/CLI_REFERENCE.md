@@ -8944,5 +8944,6 @@ If you're upgrading from an older version of TUIOS, here's how the commands have
 - [Configuration Guide](CONFIGURATION.md): How to customize TUIOS
 - [Keybindings Reference](KEYBINDINGS.md): Complete keyboard shortcut reference
 - [Architecture Guide](ARCHITECTURE.md): Technical architecture details
+- [Bots](BOTS.md): Stored agent definitions the daemon runs on triggers
 - [TRP](TRP.md): The tuios remote protocol (experimental)
 - [README](../README.md): Project overview and quick start

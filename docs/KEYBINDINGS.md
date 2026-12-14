@@ -3120,6 +3120,51 @@ you: a note it typed is not saved, and `S`, `x`, `V`, the stage keys and the
 keep confirmation refuse it. See
 [Reviewing an agent's changes](AGENT_STATE.md#reviewing-an-agents-changes).
 
+## The bots view
+
+Stored bots — agent definitions the daemon runs on triggers — are one full-screen view on `ctrl+b B` (the `open_bots` action; rebind it as `open_bots` in `[keybindings.prefix_mode]`). It is also in the command palette (`ctrl+b P`) as **Bots: open**. The list groups bots Running, Paused, Disabled, Idle; the detail pane shows the selected bot's facts and recent runs. See [BOTS.md](BOTS.md).
+
+| Keys | What it does |
+|---|---|
+| `ctrl+b B` | Open the bots view (`open_bots`) |
+
+Inside the list:
+
+| Keys | What it does |
+|---|---|
+| `j` `k`, arrows | Move between bots; the detail pane follows |
+| `enter` | Edit the bot (wide window); on a narrow one, open its detail |
+| `tab` | Switch to the detail region (wide window) |
+| `n` | New bot sheet |
+| `r` | Run the selected bot now |
+| `e` | Enable or disable the selected bot |
+| `l` | Open the selected bot's runs |
+| `d` | Delete the selected bot; `y` confirms, `n` or `esc` cancels |
+| `s` / `m` | Edit the bot's `SOUL.md` / `MEMORY.md` in your editor |
+| `esc` | Close the bots view |
+
+Inside the detail:
+
+| Keys | What it does |
+|---|---|
+| `j` `k`, arrows | Move between runs |
+| `enter` | Open the run's pane |
+| `e` / `r` | Edit / run the bot |
+| `tab` `shift+tab` | Switch between the list and the detail (wide window) |
+| `esc` | Back to the list |
+
+In the new/edit sheet:
+
+| Keys | What it does |
+|---|---|
+| `tab`, `down`/`up` | Next / previous field (`j`/`k` too, off text fields) |
+| `←`/`→` (`h`/`l`), `space` | Previous / next choice; on Days, move and toggle the weekday |
+| `enter` | Next field, or save on the last field; on Days, toggle the weekday |
+| `ctrl+s` | Save the bot |
+| `esc` | Cancel back to the list |
+
+Schedule choices: Manual; Interval (chips `5m` to `24h`, or a custom duration); Cron (a weekday-and-time builder, or the raw expression when an existing one cannot be built that way); Date & Time (a month calendar — `h`/`l` by day, `j`/`k` by week, `←`/`→` by month — then a time typed digit by digit). An event trigger, or several triggers, show as they are and survive a save unless you change Schedule.
+
 ## Other keyboard layouts
 
 Bindings work with layouts for non-Latin scripts, such as Cyrillic, Greek,

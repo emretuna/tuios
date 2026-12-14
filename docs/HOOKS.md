@@ -2,7 +2,7 @@
 
 The docs site has the same reference: https://tuios.dev/docs/hooks
 
-Thirteen events, each running a shell command with `TUIOS_*` environment variables carrying the facts. This page lists every event and every variable. Hooks are read at startup, and again by `tuios config apply`, from the `[hooks]` table.
+Seventeen events, each running a shell command with `TUIOS_*` environment variables carrying the facts. This page lists every event and every variable. Hooks are read at startup, and again by `tuios config apply`, from the `[hooks]` table.
 
 ## Which side runs a hook
 
@@ -18,6 +18,10 @@ A hook runs on the side that owns the fact it reports.
 | `after-command-finished` | daemon | yes |
 | `after-new-worktree` | daemon | yes |
 | `after-settle` | daemon | yes |
+| `bot-run-started` | daemon | yes |
+| `bot-run-finished` | daemon | yes |
+| `bot-run-failed` | daemon | yes |
+| `bot-paused` | daemon | yes |
 | `after-attach` | client | no |
 | `after-detach` | client | no |
 | `after-resize` | client | no |
@@ -57,6 +61,9 @@ is empty, or 0 for a number, so a script can read all of them:
 | `TUIOS_THEME`, `TUIOS_THEME_BG`, `TUIOS_THEME_LIGHT` | For `after-theme-change`, below |
 | `TUIOS_WORKTREE_PATH`, `TUIOS_WORKTREE_BRANCH`, `TUIOS_WORKTREE_REPO_ROOT`, `TUIOS_WORKTREE_CREATED_BRANCH` | For `after-new-worktree`, below. `after-settle` gets the first three for an agent in a worktree session |
 | `TUIOS_SETTLE_REASON` | For `after-settle`: what settled the agent, below |
+| `TUIOS_BOT_ID`, `TUIOS_BOT_RUN_ID` | For the bot run hooks: the bot and the run it reports |
+| `TUIOS_BOT_OUTCOME` | For the bot run hooks: the run's outcome (`running`, `done`, `errored`, `stopped` or `timeout`; for `bot-paused`, the failing run's `errored` or `timeout`) |
+| `TUIOS_BOT_REPO` | For the bot run hooks: the run's worktree, or its working directory when it has none |
 
 `after-agent-state` fires only for the transitions `[notifications.agent]`
 alerts on (`needs_input`, `errored` and `done` by default), after its
@@ -164,6 +171,13 @@ Use it to free the disk space of an agent you are done with:
 ```toml
 [hooks]
 after-settle = '[ -n "$TUIOS_WORKTREE_PATH" ] && cargo clean'
+```
+
+`bot-run-started`, `bot-run-finished`, `bot-run-failed` and `bot-paused` report bot runs (see [BOTS.md](BOTS.md)). `bot-run-started` fires when a run starts; `bot-run-finished` when a run ends `done`; `bot-run-failed` when a run fails (`errored`, `timeout` or `stopped`, or a start that never launched); `bot-paused` when a bot auto-pauses after `max_consecutive_failures` failed runs in a row — scheduled and event runs then stop until a manual run or `enable-bot`. They are daemon hooks, so they fire with nobody attached, and they get `TUIOS_BOT_ID`, `TUIOS_BOT_RUN_ID`, `TUIOS_BOT_OUTCOME` and `TUIOS_BOT_REPO`:
+
+```toml
+[hooks]
+bot-run-failed = 'notify-send "bot failed" "$TUIOS_BOT_ID run $TUIOS_BOT_RUN_ID: $TUIOS_BOT_OUTCOME"'
 ```
 
 The daemon reads the `[hooks]` table when it starts. After you add or change a hook the daemon runs, run `tuios config apply` from a terminal outside tuios. It loads the new table, and its output names each hook that runs now and each that no longer runs. `tuios list-hooks` shows the table in force. No restart is needed.

@@ -2,8 +2,7 @@
 
 A bot is a stored agent definition the daemon runs on a trigger. It lives in
 `<configDir>/bots/<id>/` as `bot.toml`, `SOUL.md` and `MEMORY.md`; run records
-live in the XDG state folder. The person manages bots with `tuios bot …` or
-the Bots overlay (command palette: **Bots: open**).
+live in the XDG state folder. The person manages bots with `tuios bot …` or the Bots overlay (`ctrl+b B`, or command palette: **Bots: open**).
 
 ```sh
 tuios bot templates

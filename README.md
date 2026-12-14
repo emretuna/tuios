@@ -51,6 +51,7 @@ What changed in v0.13.3 is in the [release notes](docs/release-notes/v0.13.3.md)
 - **[Tape Scripting](docs/TAPE_SCRIPTING.md)**: Automate workflows
 - **[Sessions](docs/SESSIONS.md)**: Daemon mode, attach/detach, other machines, and what survives
 - **[Agents](docs/AGENT_STATE.md)**: Running coding agents in tuios: state, the Inbox, approvals, fleets, other machines, grants and MCP
+- **[Bots](docs/BOTS.md)**: Stored agent definitions the daemon runs on triggers
 - **[Program Status](docs/PROGRAM_STATUS.md)**: OSC 7501 from any program, `tuios status`, and the reports tuios sends to its own terminal
 - **[tmux Shim](docs/TMUX_SHIM.md)**: Run tools that drive tmux, such as Claude Code agent teams
 - **[Rex](docs/REX.md)**: Use tuios from the Rex terminal, and open Rex blocks as tuios panes
@@ -200,6 +201,7 @@ The guide is [docs/AGENT_STATE.md](docs/AGENT_STATE.md).
 - **Inbox**: <kbd>Prefix</kbd>+<kbd>i</kbd> lists everything waiting for you in every session and on every machine: approvals, questions, mail, errors, finished turns. <kbd>Prefix</kbd>+<kbd>o</kbd> jumps to the oldest. Answer a prompt from there without going to the pane, and with `[agents.approvals]` answer Claude Code, opencode, Kilo and Qwen Code permission requests with one key
 - **Questions and Messages**: `tuios ask-human` puts a question with fixed answers in your Inbox. Agents mail each other with `tuios send-agent-message`, and `tuios ask-agent` asks one and waits for its answer. It never types into a pane waiting on a prompt, and replies from you are marked verified
 - **Helper Agents**: `tuios start-agent` starts a helper beside you, in its TUI or headless over ACP or the Codex app-server, and `tuios worktree new --agent` gives it a worktree of its own. `tuios fan` starts one prompt in several agents at once, to try different harnesses on the same task
+- **Bots**: Stored agent definitions — a manifest, a soul and a memory, with triggers (manual, interval, cron, once, event) the daemon runs in their own pane and records. Manage them from the Bots view (<kbd>Prefix</kbd>+<kbd>B</kbd>), the command palette, or `tuios bot` ([docs](docs/BOTS.md))
 - **Resume**: After a daemon restart, the Inbox offers to resume each agent conversation that was running
 - **Pane Grants**: Say what an agent's pane may do through tuios (`read`, `write`, `fan`, `respond`, `admin`), and give a helper less with `--grants`
 - **MCP Server**: `tuios mcp` serves the same surface as MCP tools, read-only and held to the agent's own session unless you say otherwise
@@ -274,7 +276,7 @@ The guide is [docs/AGENT_STATE.md](docs/AGENT_STATE.md).
 - **Screenshots**: `tuios screenshot` renders a pane to PNG, SVG, ANSI, HTML or text
 - **Dock Components**: Your own commands drawn in the dock, updated on events, from a running command, or by polling ([examples](examples/dock/README.md))
 - **Customizable Keybindings**: TOML configuration with Kitty protocol support
-- **Hooks**: Run shell commands on ten events, including window, workspace, attach and agent state changes ([docs](docs/HOOKS.md))
+- **Hooks**: Run shell commands on seventeen events, including window, workspace, attach, agent state and bot run changes ([docs](docs/HOOKS.md))
 - **Mouse Support**: Wheel scrollback, drag-to-select with copy on release, double-click word and triple-click line, window drag, resize, scrollbar
 - **SSH Server Mode**: Remote terminal multiplexing
 - **Web Terminal Mode**: Browser-based access (separate `tuios-web` binary)

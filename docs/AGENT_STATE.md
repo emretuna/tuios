@@ -31,6 +31,7 @@ matches the build.
 - **Fleets.** `tuios fan` starts one prompt in several agents, each in its own
   git worktree. `tuios start-agent` starts one helper beside you. Selectors
   address a whole group.
+- **Bots.** Stored agent definitions the daemon runs on triggers — a schedule, an event, or by hand — each with its own soul file and memory. Their runs report like any agent's, and their questions and approvals reach you badged `[bot:<id>]`. See [BOTS.md](BOTS.md).
 - **Other machines.** Agents, worktrees and the Inbox work across `tuios hosts`,
   and `tuios worktree pull` brings the work back.
 - **Limits you set.** Pane grants say what an agent's pane may do through
@@ -160,6 +161,7 @@ Those scripts send herdr's protocol to `HERDR_SOCKET_PATH`.
 | Let agents ask you something | [Questions an agent asks you](#questions-an-agent-asks-you) |
 | Let agents talk to each other | [Agents talking to agents](#agents-talking-to-agents) |
 | Run a fleet of agents | [Fleets](#fleets), [Selectors](#selectors), [Headless agents over a protocol](#headless-agents-over-a-protocol) |
+| Run a stored bot on a trigger | [BOTS.md](BOTS.md) |
 | Bring a conversation back after a restart | [Resuming after a restart](#resuming-after-a-restart) |
 | Run agents on other machines | [Other machines](#other-machines), [SESSIONS.md](SESSIONS.md#agents-and-worktrees-on-another-machine) |
 | Limit what an agent may do | [What a pane may do](#what-a-pane-may-do), [Who can act as the person](#who-can-act-as-the-person), [CONFIGURATION.md](CONFIGURATION.md#what-another-machine-may-do-here) |
@@ -2478,6 +2480,7 @@ and in the `attention` events of `tuios subscribe`. See
 when an item opens and closes. In short, an item closes by itself when what
 opened it stops being true: the agent leaves `needs_input` or `errored`, the
 mail is read, or a client focuses the pane that finished.
+Items from a bot's pane are badged `[bot:<id>]`, and a filter of `bot:<id>` admits only that bot's items.
 
 ### The agents view
 
