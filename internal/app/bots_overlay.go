@@ -96,6 +96,8 @@ type botForm struct {
 	nameLine     textedit.Line
 	taskLine     textedit.Line
 	agentCurrent string
+	agentTouched bool
+	origTriggers string
 	cwdLine      textedit.Line
 	picker       *schedulePicker
 	pickerOK     bool
@@ -459,6 +461,7 @@ func (m *OS) openBotEditForm(row botRow) {
 		f.pickerOK = true
 	} else {
 		f.picker = newSchedulePicker(nil, time.Now())
+		f.origTriggers = bots.FormatTriggers(man.Triggers)
 	}
 	st.mode = botModeForm
 	st.err = ""
@@ -570,6 +573,9 @@ func (m *OS) rebuildBotFormFields() {
 			agentOpts = append([]string{f.agentCurrent}, agentOpts...)
 		}
 		agentChoice = indexOf(agentOpts, f.agentCurrent)
+		if f.agentTouched && oldAgent != "" && slices.Contains(agentOpts, oldAgent) {
+			agentChoice = indexOf(agentOpts, oldAgent)
+		}
 	} else if oldAgent != "" && slices.Contains(agentOpts, oldAgent) {
 		agentChoice = indexOf(agentOpts, oldAgent)
 	}
@@ -780,6 +786,8 @@ func (m *OS) botFormEnumChanged(field *botField) {
 			}
 		}
 		m.rebuildBotFormFields()
+	case "agent":
+		f.agentTouched = true
 	case "schedule":
 		if f.picker != nil {
 			f.picker.setMode(field.choice)
@@ -830,10 +838,8 @@ func (m *OS) submitBotForm() {
 		if fld := byKey["runtime"]; fld != nil {
 			params["runtime_mode"] = fld.options[fld.choice]
 		}
-		if v := text("task"); v != "" {
-			params["task"] = v
-		}
-		if fld := byKey["agent"]; fld != nil && len(fld.options) > 0 {
+		params["task"] = text("task")
+		if fld := byKey["agent"]; fld != nil && len(fld.options) > 0 && f.agentTouched {
 			params["agent"] = fld.options[fld.choice]
 		}
 		if fld := byKey["isolation"]; fld != nil {
@@ -896,6 +902,9 @@ func (m *OS) submitBotForm() {
 func botFieldValue(field botField, f *botForm) string {
 	switch field.kind {
 	case botFieldEnum:
+		if field.key == "schedule" && !f.pickerOK && f.origTriggers != "" {
+			return f.origTriggers
+		}
 		if field.choice >= 0 && field.choice < len(field.options) {
 			return field.options[field.choice]
 		}

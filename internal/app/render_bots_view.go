@@ -1117,7 +1117,7 @@ func botFieldNote(st *botsOverlayState, field botField, notes bool) string {
 			return st.templates[f.templateIx-1].Description
 		}
 	case "schedule":
-		if st.form.picker != nil {
+		if st.form.pickerOK && st.form.picker != nil {
 			return st.form.picker.preview()
 		}
 	}

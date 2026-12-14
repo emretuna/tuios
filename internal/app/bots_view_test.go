@@ -566,9 +566,19 @@ func TestBotsScheduleEditEventBotPersists(t *testing.T) {
 	if m.bots.form.pickerOK {
 		t.Fatal("edit form for event bot should start with pickerOK false")
 	}
+	schedIx := botsViewFieldIndex(m, "schedule")
+	if schedIx < 0 {
+		t.Fatalf("edit form missing schedule field, fields=%v", m.bots.form.fields)
+	}
+	if got := botFieldValue(m.bots.form.fields[schedIx], &m.bots.form); got != "On session_end" {
+		t.Fatalf("schedule value = %q, want the real triggers until changed", got)
+	}
 	botsViewRightOnSchedule(t, m)
 	if !m.bots.form.pickerOK {
 		t.Fatal("changing the schedule mode should mark the schedule for saving")
+	}
+	if got := botFieldValue(m.bots.form.fields[schedIx], &m.bots.form); got != "Interval" {
+		t.Fatalf("schedule value after mode change = %q, want Interval", got)
 	}
 	m.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	if m.bots.err != "" {
@@ -584,6 +594,86 @@ func TestBotsScheduleEditEventBotPersists(t *testing.T) {
 	}
 	if triggers[0].Kind != bots.TriggerInterval {
 		t.Fatalf("trigger kind = %q, want interval", triggers[0].Kind)
+	}
+}
+
+func TestBotsEditTaskClear(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.openBotEditForm(botRow{manifest: bots.BotManifest{ID: "task-bot", Task: "old task"}})
+	if got := m.bots.form.taskLine.String(); got != "old task" {
+		t.Fatalf("edit form task = %q, want seeded old task", got)
+	}
+	m.bots.form.taskLine.Set("")
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if m.bots.err != "" {
+		t.Fatalf("submit should succeed, err=%q", m.bots.err)
+	}
+	params := fake.verbParams["update-bot"]
+	if params == nil {
+		t.Fatalf("no update-bot call, verbs=%v", fake.verbs)
+	}
+	if v, ok := params["task"].(string); !ok || v != "" {
+		t.Fatalf("update-bot task = %v, want empty string to clear; params=%v", params["task"], params)
+	}
+}
+
+func TestBotsEditAgentOnlyWhenTouched(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.openBotEditForm(botRow{manifest: bots.BotManifest{ID: "agent-bot", Agent: "claude"}})
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if m.bots.err != "" {
+		t.Fatalf("untouched submit should succeed, err=%q", m.bots.err)
+	}
+	if params := fake.verbParams["update-bot"]; params != nil {
+		if _, ok := params["agent"]; ok {
+			t.Fatalf("untouched agent should not be sent, params=%v", params)
+		}
+	}
+
+	fake2 := &botsViewFake{}
+	m2 := newBotsViewOS(t, 140, 40, fake2)
+	m2.openBotEditForm(botRow{manifest: bots.BotManifest{ID: "agent-bot", Agent: "claude"}})
+	agentIx := botsViewFieldIndex(m2, "agent")
+	if agentIx < 0 {
+		t.Fatalf("edit form missing agent field, fields=%v", m2.bots.form.fields)
+	}
+	m2.bots.form.cursor = agentIx
+	m2.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyRight})
+	agentIx = botsViewFieldIndex(m2, "agent")
+	touched := m2.bots.form.fields[agentIx].options[m2.bots.form.fields[agentIx].choice]
+	if !m2.bots.form.agentTouched {
+		t.Fatal("cycling the agent should mark it touched")
+	}
+	botsViewRightOnSchedule(t, m2)
+	afterIx := botsViewFieldIndex(m2, "agent")
+	if got := m2.bots.form.fields[afterIx].options[m2.bots.form.fields[afterIx].choice]; got != touched {
+		t.Fatalf("schedule rebuild reset agent choice to %q, want %q", got, touched)
+	}
+	m2.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if m2.bots.err != "" {
+		t.Fatalf("submit should succeed, err=%q", m2.bots.err)
+	}
+	params := fake2.verbParams["update-bot"]
+	if params == nil {
+		t.Fatalf("no update-bot call, verbs=%v", fake2.verbs)
+	}
+	if v, _ := params["agent"].(string); v != touched {
+		t.Fatalf("update-bot agent = %v, want touched choice %q; params=%v", params["agent"], touched, params)
+	}
+
+	fake3 := &botsViewFake{}
+	m3 := newBotsViewOS(t, 140, 40, fake3)
+	m3.openBotEditForm(botRow{manifest: bots.BotManifest{ID: "preset-bot", Preset: "reviewer"}})
+	m3.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if m3.bots.err != "" {
+		t.Fatalf("preset submit should succeed, err=%q", m3.bots.err)
+	}
+	if params := fake3.verbParams["update-bot"]; params != nil {
+		if _, ok := params["agent"]; ok {
+			t.Fatalf("untouched preset bot should not send agent, params=%v", params)
+		}
 	}
 }
 
