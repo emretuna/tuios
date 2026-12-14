@@ -2,10 +2,10 @@ package app
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/Gaurav-Gosain/tuios/internal/bots"
 	"github.com/Gaurav-Gosain/tuios/internal/errfmt"
 	"github.com/Gaurav-Gosain/tuios/internal/textedit"
@@ -22,9 +22,10 @@ var scheduleModeNames = []string{"Manual", "Interval", "Cron", "Date & Time"}
 
 var scheduleIntervalChips = []string{"5m", "15m", "30m", "1h", "6h", "24h"}
 
+var scheduleWeekdayNames = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
+
 type schedulePicker struct {
 	mode   int
-	field  int
 	chips  []string
 	chipIx int
 	custom textedit.Line
@@ -34,19 +35,17 @@ type schedulePicker struct {
 	raw      textedit.Line
 
 	hour, minute int
-	timePart     int
-	pendingDigit int
 
 	year, month, day int
 
-	cancelled bool
-	err       string
+	dateLine textedit.Line
+	timeLine textedit.Line
 }
 
 func newSchedulePicker(initial *bots.Trigger, now time.Time) *schedulePicker {
 	p := &schedulePicker{
 		mode: scheduleManual, chips: scheduleIntervalChips, chipIx: 2,
-		hour: now.Hour(), minute: now.Minute(), pendingDigit: -1,
+		hour: now.Hour(), minute: now.Minute(),
 		year: now.Year(), month: int(now.Month()), day: now.Day(),
 	}
 	if initial != nil {
@@ -67,18 +66,18 @@ func newSchedulePicker(initial *bots.Trigger, now time.Time) *schedulePicker {
 		case bots.TriggerCron:
 			p.mode = scheduleCron
 			if sched, err := bots.ParseCron(initial.Expr); err == nil {
-				for d := 0; d < 7; d++ {
+				for d := range 7 {
 					if sched.DOW[d] {
 						p.weekdays[(d+6)%7] = true
 					}
 				}
-				for h := 0; h < 24; h++ {
+				for h := range 24 {
 					if sched.Hour[h] {
 						p.hour = h
 						break
 					}
 				}
-				for mi := 0; mi < 60; mi++ {
+				for mi := range 60 {
 					if sched.Minute[mi] {
 						p.minute = mi
 						break
@@ -95,177 +94,107 @@ func newSchedulePicker(initial *bots.Trigger, now time.Time) *schedulePicker {
 			}
 		}
 	}
+	p.seedLines()
 	return p
 }
 
-func (p *schedulePicker) numFields() int {
-	switch p.mode {
-	case scheduleInterval:
-		return 3
-	case scheduleCron:
-		return 4
-	case scheduleOnce:
-		return 3
-	default:
-		return 1
-	}
+func (p *schedulePicker) seedLines() {
+	p.dateLine.Set(fmt.Sprintf("%04d-%02d-%02d", p.year, p.month, p.day))
+	p.timeLine.Set(fmt.Sprintf("%02d:%02d", p.hour, p.minute))
 }
 
-func (p *schedulePicker) Key(msg tea.KeyPressMsg) (done bool) {
-	key := msg.String()
-	if len(key) == 1 && key[0] >= '0' && key[0] <= '9' && p.focusIsTime() {
-		p.typeTimeDigit(int(key[0] - '0'))
-		return false
-	}
-	p.pendingDigit = -1
-	switch key {
-	case "esc":
-		p.cancelled = true
-		return true
-	case "enter":
-		if _, err := p.Result(); err != nil {
-			p.err = err.Error()
-			return false
-		}
-		p.err = ""
-		return true
-	case "tab":
-		p.field = (p.field + 1) % p.numFields()
-		return false
-	}
-	if p.field == 0 {
-		switch key {
-		case "h", "left":
-			p.mode = (p.mode + len(scheduleModeNames) - 1) % len(scheduleModeNames)
-		case "l", "right":
-			p.mode = (p.mode + 1) % len(scheduleModeNames)
-		case "1", "2", "3", "4":
-			p.mode = int(key[0] - '1')
-		}
-		return false
-	}
-	switch p.mode {
-	case scheduleInterval:
-		p.intervalKey(key, msg)
-	case scheduleCron:
-		p.cronKey(key, msg)
-	case scheduleOnce:
-		p.onceKey(key, msg)
-	}
-	return false
-}
-
-func (p *schedulePicker) focusIsTime() bool {
-	return (p.mode == scheduleCron && p.field == 2) || (p.mode == scheduleOnce && p.field == 2)
-}
-
-func (p *schedulePicker) intervalKey(key string, msg tea.KeyPressMsg) {
-	if p.field == 2 {
-		p.custom.Edit(key, msg.Text, textedit.LineOpts{})
+func (p *schedulePicker) setMode(i int) {
+	if i < 0 || i >= len(scheduleModeNames) {
 		return
 	}
-	switch key {
-	case "h", "left", "k", "up":
-		p.chipIx = (p.chipIx + len(p.chips) - 1) % len(p.chips)
-	case "l", "right", "j", "down":
-		p.chipIx = (p.chipIx + 1) % len(p.chips)
-	}
+	_ = p.syncLines()
+	p.mode = i
+	p.seedLines()
 }
 
-func (p *schedulePicker) cronKey(key string, msg tea.KeyPressMsg) {
-	switch p.field {
-	case 1:
-		switch key {
-		case "h", "left", "k", "up":
-			p.wdCursor = (p.wdCursor + 6) % 7
-		case "l", "right", "j", "down":
-			p.wdCursor = (p.wdCursor + 1) % 7
-		case " ", "space":
-			p.weekdays[p.wdCursor] = !p.weekdays[p.wdCursor]
-		}
-	case 2:
-		p.timeKey(key)
-	case 3:
-		p.raw.Edit(key, msg.Text, textedit.LineOpts{})
-	}
+func (p *schedulePicker) wdMove(delta int) {
+	p.wdCursor = ((p.wdCursor+delta)%7 + 7) % 7
 }
 
-func (p *schedulePicker) onceKey(key string, _ tea.KeyPressMsg) {
-	switch p.field {
-	case 1:
-		dim := daysInMonth(p.year, p.month)
-		switch key {
-		case "h", "left":
-			p.day = max(p.day-1, 1)
-		case "l", "right":
-			p.day = min(p.day+1, dim)
-		case "j", "down":
-			p.day = min(p.day+7, dim)
-		case "k", "up":
-			p.day = max(p.day-7, 1)
-		case "+", "=":
-			p.addMonths(1)
-		case "-", "_":
-			p.addMonths(-1)
-		}
-	case 2:
-		p.timeKey(key)
-	}
+func (p *schedulePicker) wdToggle() {
+	p.weekdays[p.wdCursor] = !p.weekdays[p.wdCursor]
 }
 
-func (p *schedulePicker) addMonths(delta int) {
-	m := p.month + delta
-	y := p.year
-	for m > 12 {
-		m -= 12
-		y++
-	}
-	for m < 1 {
-		m += 12
-		y--
-	}
-	p.year, p.month = y, m
-	if dim := daysInMonth(y, m); p.day > dim {
-		p.day = dim
-	}
-}
-
-func (p *schedulePicker) timeKey(key string) {
-	switch key {
-	case "h", "left", "l", "right":
-		p.timePart = 1 - p.timePart
-	case "j", "down":
-		p.stepTime(1)
-	case "k", "up":
-		p.stepTime(-1)
-	}
-}
-
-func (p *schedulePicker) stepTime(delta int) {
-	if p.timePart == 0 {
-		p.hour = (p.hour + delta + 24) % 24
-	} else {
-		p.minute = (p.minute + delta + 60) % 60
-	}
-}
-
-func (p *schedulePicker) typeTimeDigit(d int) {
-	if p.timePart == 0 {
-		if p.pendingDigit >= 0 {
-			p.hour = min(p.pendingDigit*10+d, 23)
-			p.pendingDigit = -1
-			p.timePart = 1
-		} else {
-			p.pendingDigit = d
-		}
-	} else {
-		if p.pendingDigit >= 0 {
-			p.minute = min(p.pendingDigit*10+d, 59)
-			p.pendingDigit = -1
-		} else {
-			p.pendingDigit = d
+func (p *schedulePicker) weekdaySummary() string {
+	var days []string
+	for i, on := range p.weekdays {
+		if on {
+			days = append(days, scheduleWeekdayNames[i])
 		}
 	}
+	if len(days) == 0 {
+		return "—"
+	}
+	return strings.Join(days, ", ")
+}
+
+func (p *schedulePicker) syncLines() error {
+	switch p.mode {
+	case scheduleCron:
+		if strings.TrimSpace(p.raw.String()) != "" {
+			return nil
+		}
+		return p.syncTime()
+	case scheduleOnce:
+		if err := p.syncTime(); err != nil {
+			return err
+		}
+		return p.syncDate()
+	default:
+		return nil
+	}
+}
+
+func (p *schedulePicker) syncTime() error {
+	parts := strings.Split(strings.TrimSpace(p.timeLine.String()), ":")
+	if len(parts) != 2 {
+		return errfmt.Errorf("time must be HH:MM")
+	}
+	hour, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+	if err != nil {
+		return errfmt.Errorf("time must be HH:MM")
+	}
+	minute, err := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err != nil {
+		return errfmt.Errorf("time must be HH:MM")
+	}
+	if hour < 0 || hour > 23 {
+		return errfmt.Errorf("hour out of range")
+	}
+	if minute < 0 || minute > 59 {
+		return errfmt.Errorf("minute out of range")
+	}
+	p.hour, p.minute = hour, minute
+	return nil
+}
+
+func (p *schedulePicker) syncDate() error {
+	parts := strings.Split(strings.TrimSpace(p.dateLine.String()), "-")
+	if len(parts) != 3 {
+		return errfmt.Errorf("invalid date")
+	}
+	year, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+	if err != nil {
+		return errfmt.Errorf("invalid date")
+	}
+	month, err := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err != nil {
+		return errfmt.Errorf("invalid date")
+	}
+	day, err := strconv.Atoi(strings.TrimSpace(parts[2]))
+	if err != nil {
+		return errfmt.Errorf("invalid date")
+	}
+	if month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month) {
+		return errfmt.Errorf("invalid date")
+	}
+	p.year, p.month, p.day = year, month, day
+	return nil
 }
 
 func daysInMonth(year, month int) int {
@@ -273,6 +202,9 @@ func daysInMonth(year, month int) int {
 }
 
 func (p *schedulePicker) Result() (bots.Trigger, error) {
+	if err := p.syncLines(); err != nil {
+		return bots.Trigger{}, err
+	}
 	var tr bots.Trigger
 	switch p.mode {
 	case scheduleInterval:
@@ -289,7 +221,7 @@ func (p *schedulePicker) Result() (bots.Trigger, error) {
 			if p.weekdays[6] {
 				dow = append(dow, "0")
 			}
-			for i := 0; i < 6; i++ {
+			for i := range 6 {
 				if p.weekdays[i] {
 					dow = append(dow, fmt.Sprint(i+1))
 				}
@@ -314,7 +246,7 @@ func (p *schedulePicker) Result() (bots.Trigger, error) {
 func (p *schedulePicker) preview() string {
 	tr, err := p.Result()
 	if err != nil {
-		return p.err
+		return err.Error()
 	}
 	text := bots.FormatTriggers([]bots.Trigger{tr})
 	if next, ok := tr.NextFire(time.Now(), time.Time{}); ok {

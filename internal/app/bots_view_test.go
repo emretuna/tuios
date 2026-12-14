@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/Gaurav-Gosain/tuios/internal/bots"
 	"github.com/Gaurav-Gosain/tuios/internal/config"
 	"github.com/Gaurav-Gosain/tuios/internal/overlay"
 	"github.com/charmbracelet/x/ansi"
@@ -19,13 +20,22 @@ const botsViewBetaRow = `{"manifest":{"id":"beta-bot","name":"Beta Bot","enabled
 const botsViewRuns = `{"runs":[{"run_id":"r2","bot_id":"alpha-bot","trigger":"interval","status":"done","started_at":1767139200000000000,"session":"s1","window_id":"win-1","summary":"finished ok"},{"run_id":"r1","bot_id":"alpha-bot","trigger":"manual","status":"errored","started_at":1767052800000000000,"session":"s1","window_id":"win-2","error":"boom"}]}`
 
 type botsViewFake struct {
-	rows     []string
-	listHits int
-	verbs    []string
+	rows       []string
+	listHits   int
+	verbs      []string
+	lastVerb   string
+	lastParams map[string]any
+	verbParams map[string]map[string]any
 }
 
-func (f *botsViewFake) call(verb string, _ map[string]any, _ time.Duration) (json.RawMessage, error) {
+func (f *botsViewFake) call(verb string, params map[string]any, _ time.Duration) (json.RawMessage, error) {
 	f.verbs = append(f.verbs, verb)
+	f.lastVerb = verb
+	f.lastParams = params
+	if f.verbParams == nil {
+		f.verbParams = map[string]map[string]any{}
+	}
+	f.verbParams[verb] = params
 	switch verb {
 	case "list-bots":
 		f.listHits++
@@ -54,6 +64,15 @@ func newBotsViewOS(t *testing.T, w, h int, fake *botsViewFake) *OS {
 func botsViewText(m *OS) string {
 	s, _, _, _ := m.renderBotsView()
 	return ansi.Strip(s)
+}
+
+func botsViewFieldIndex(m *OS, key string) int {
+	for i, field := range m.bots.form.fields {
+		if field.key == key {
+			return i
+		}
+	}
+	return -1
 }
 
 func TestBotsViewTwoPane(t *testing.T) {
@@ -206,6 +225,17 @@ func TestBotsFormSheet(t *testing.T) {
 			t.Fatalf("form sheet missing %q:\n%s", want, text)
 		}
 	}
+	agentIx := botsViewFieldIndex(m, "agent")
+	if agentIx < 0 {
+		t.Fatalf("form sheet missing agent field, fields=%v", m.bots.form.fields)
+	}
+	agentField := m.bots.form.fields[agentIx]
+	if len(agentField.options) == 0 || agentField.choice < 0 || agentField.choice >= len(agentField.options) {
+		t.Fatalf("agent field has no current option, options=%v choice=%d", agentField.options, agentField.choice)
+	}
+	if got := agentField.options[agentField.choice]; got == "" || !strings.Contains(text, got) {
+		t.Fatalf("form sheet missing current agent %q:\n%s", got, text)
+	}
 	row, _ := m.selectedBot()
 	m.openBotEditForm(row)
 	text = botsViewText(m)
@@ -291,39 +321,24 @@ func TestBotsPickerSheet(t *testing.T) {
 	fake := &botsViewFake{}
 	m := newBotsViewOS(t, 140, 40, fake)
 	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
-	for i, field := range m.bots.form.fields {
-		if field.key == "schedule" {
-			m.bots.form.cursor = i
+	for _, tc := range []struct {
+		mode            string
+		present, absent []string
+	}{
+		{"Interval", []string{"schedEvery", "schedCustom"}, []string{"schedDays", "schedTime", "schedRaw", "schedDate"}},
+		{"Cron", []string{"schedDays", "schedTime", "schedRaw"}, []string{"schedEvery", "schedCustom", "schedDate"}},
+		{"Date & Time", []string{"schedDate"}, []string{"schedEvery", "schedCustom", "schedDays", "schedRaw"}},
+	} {
+		botsViewRightOnSchedule(t, m)
+		botsViewRequireFields(t, m, tc.present, tc.absent)
+		text := botsViewText(m)
+		if !strings.Contains(text, "Schedule") || !strings.Contains(text, tc.mode) {
+			t.Fatalf("%s schedule sheet missing mode:\n%s", tc.mode, text)
 		}
-	}
-	m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if m.bots.picker == nil {
-		t.Fatal("enter on schedule should open picker")
-	}
-	text := botsViewText(m)
-	for _, want := range []string{"Schedule", "Manual", "Interval"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("picker sheet missing %q:\n%s", want, text)
-		}
-	}
-	m.bots.picker.mode = scheduleInterval
-	if text = botsViewText(m); !strings.Contains(text, "Every") {
-		t.Fatalf("interval picker missing Every:\n%s", text)
-	}
-	m.bots.picker.mode = scheduleCron
-	if text = botsViewText(m); !strings.Contains(text, "Days") {
-		t.Fatalf("cron picker missing Days:\n%s", text)
-	}
-	m.bots.picker.mode = scheduleOnce
-	if text = botsViewText(m); !strings.Contains(text, "Date") {
-		t.Fatalf("once picker missing calendar label:\n%s", text)
 	}
 	m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.bots.picker != nil {
-		t.Fatal("esc should close picker")
-	}
-	if m.bots.mode != botModeForm {
-		t.Fatalf("esc from picker should stay in form, mode=%v", m.bots.mode)
+	if m.bots.mode != botModeList {
+		t.Fatalf("esc from form should return to list, mode=%v", m.bots.mode)
 	}
 }
 
@@ -338,37 +353,31 @@ func TestBotsSheetWidthSafety(t *testing.T) {
 				t.Fatalf("form width %d line %d is %d cells:\n%s", w, i, got, ansi.Strip(line))
 			}
 		}
-		for i, field := range m.bots.form.fields {
-			if field.key == "schedule" {
-				m.bots.form.cursor = i
+		for mode := range 4 {
+			ix := botsViewFieldIndex(m, "schedule")
+			if ix < 0 {
+				t.Fatalf("width %d missing schedule field", w)
 			}
-		}
-		m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-		if m.bots.picker == nil {
-			t.Fatalf("width %d picker should open", w)
-		}
-		s, _, _, _ = m.renderBotsView()
-		for i, line := range strings.Split(s, "\n") {
-			if got := ansi.StringWidth(ansi.Strip(line)); got > w {
-				t.Fatalf("picker width %d line %d is %d cells:\n%s", w, i, got, ansi.Strip(line))
+			m.bots.form.cursor = ix
+			m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyRight})
+			s, _, _, _ = m.renderBotsView()
+			for i, line := range strings.Split(s, "\n") {
+				if got := ansi.StringWidth(ansi.Strip(line)); got > w {
+					t.Fatalf("width %d schedule mode %d line %d is %d cells:\n%s", w, mode, i, got, ansi.Strip(line))
+				}
 			}
 		}
 	}
 }
 
-func TestBotsSheetButtonsClearPicker(t *testing.T) {
+func TestBotsSheetButtonsWithScheduleFields(t *testing.T) {
 	fake := &botsViewFake{}
 	m := newBotsViewOS(t, 140, 40, fake)
-	openPicker := func() {
+	openForm := func() {
 		m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
-		for i, field := range m.bots.form.fields {
-			if field.key == "schedule" {
-				m.bots.form.cursor = i
-			}
-		}
-		m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-		if m.bots.picker == nil {
-			t.Fatal("picker should open")
+		botsViewRightOnSchedule(t, m)
+		if m.bots.form.picker == nil {
+			t.Fatal("form should have a schedule picker")
 		}
 		_, top, w, h := m.renderBotsView()
 		m.OverlayHits = []overlayPanelHit{{Kind: "bots", OriginY: top, Geo: overlay.Geometry{Width: w, Height: h}}}
@@ -387,20 +396,14 @@ func TestBotsSheetButtonsClearPicker(t *testing.T) {
 		}
 		t.Fatalf("no sheet hit %q", action)
 	}
-	openPicker()
+	openForm()
 	clickHit("cancel")
-	if m.bots.picker != nil {
-		t.Fatal("cancel under picker should clear picker")
-	}
 	if m.bots.mode != botModeList {
-		t.Fatalf("cancel under picker should return to list, mode=%v", m.bots.mode)
+		t.Fatalf("cancel with schedule fields should return to list, mode=%v", m.bots.mode)
 	}
-	openPicker()
+	openForm()
 	m.bots.form.idLine.Set("click-bot")
 	clickHit("save")
-	if m.bots.picker != nil {
-		t.Fatal("save under picker should clear picker")
-	}
 	found := false
 	for _, v := range fake.verbs {
 		if v == "create-bot" {
@@ -408,6 +411,359 @@ func TestBotsSheetButtonsClearPicker(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("save under picker should submit, verbs=%v", fake.verbs)
+		t.Fatalf("save with schedule fields should submit, verbs=%v", fake.verbs)
+	}
+}
+
+func TestBotsBlankTemplateTaskField(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	if m.bots.mode != botModeForm {
+		t.Fatalf("n should open form, mode=%v", m.bots.mode)
+	}
+	tplIx := botsViewFieldIndex(m, "template")
+	if tplIx < 0 {
+		t.Fatalf("new form missing template field, fields=%v", m.bots.form.fields)
+	}
+	tplField := m.bots.form.fields[tplIx]
+	if len(tplField.options) == 0 || tplField.choice < 0 || tplField.choice >= len(tplField.options) {
+		t.Fatalf("template field has no current option, options=%v choice=%d", tplField.options, tplField.choice)
+	}
+	if got := tplField.options[tplField.choice]; got != "Blank" {
+		t.Fatalf("new form template should default to Blank, got %q", got)
+	}
+	taskIx := botsViewFieldIndex(m, "task")
+	if taskIx < 0 {
+		t.Fatalf("blank template form missing task field, fields=%v", m.bots.form.fields)
+	}
+	if m.bots.form.fields[taskIx].kind != botFieldText {
+		t.Fatalf("task field should be text, kind=%v", m.bots.form.fields[taskIx].kind)
+	}
+	m.bots.form.cursor = taskIx
+	m.bots.form.taskLine.Set("Summarize the inbox")
+	m.bots.form.idLine.Set("task-bot")
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	params := fake.verbParams["create-bot"]
+	if params == nil {
+		t.Fatalf("no create-bot call, verbs=%v", fake.verbs)
+	}
+	if params["task"] != "Summarize the inbox" {
+		t.Fatalf("create-bot task = %v, want Summarize the inbox; params=%v", params["task"], params)
+	}
+	if params["id"] != "task-bot" {
+		t.Fatalf("create-bot id = %v, want task-bot; params=%v", params["id"], params)
+	}
+	if agent, _ := params["agent"].(string); agent == "" {
+		t.Fatalf("create-bot agent should be a non-empty selection, params=%v", params)
+	}
+}
+
+func TestBotsTaskFieldHiddenWithTemplate(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.bots.templates = []bots.Template{{ID: "pr-review", Args: []bots.TemplateArg{{Name: "base_branch", Default: "main"}}}}
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	if botsViewFieldIndex(m, "task") < 0 {
+		t.Fatalf("blank template form missing task field, fields=%v", m.bots.form.fields)
+	}
+	tplIx := botsViewFieldIndex(m, "template")
+	if tplIx < 0 {
+		t.Fatalf("new form missing template field, fields=%v", m.bots.form.fields)
+	}
+	m.bots.form.fields[tplIx].choice = 1
+	m.botFormEnumChanged(&m.bots.form.fields[tplIx])
+	if m.bots.form.templateIx != 1 {
+		t.Fatalf("templateIx should be 1 after selecting pr-review, got %d", m.bots.form.templateIx)
+	}
+	if ix := botsViewFieldIndex(m, "task"); ix >= 0 {
+		t.Fatalf("templated form should hide task field, found at %d fields=%v", ix, m.bots.form.fields)
+	}
+	row, ok := m.selectedBot()
+	if !ok {
+		t.Fatal("no selected bot for edit form")
+	}
+	m.openBotEditForm(row)
+	taskIx := botsViewFieldIndex(m, "task")
+	if taskIx < 0 {
+		t.Fatalf("edit form missing task field, fields=%v", m.bots.form.fields)
+	}
+	field := m.bots.form.fields[taskIx]
+	if field.kind != botFieldText || field.line == nil {
+		t.Fatalf("edit task field should be a text field with a line, kind=%v line=%v", field.kind, field.line)
+	}
+	if got := field.line.String(); got != row.manifest.Task {
+		t.Fatalf("edit task = %q, want %q", got, row.manifest.Task)
+	}
+}
+
+func TestBotsAgentFieldIsSelection(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	agentIx := botsViewFieldIndex(m, "agent")
+	if agentIx < 0 {
+		t.Fatalf("new form missing agent field, fields=%v", m.bots.form.fields)
+	}
+	field := m.bots.form.fields[agentIx]
+	if field.kind != botFieldEnum {
+		t.Fatalf("agent field should be an enum selection, kind=%v", field.kind)
+	}
+	if len(field.options) == 0 {
+		t.Fatal("agent field should have at least one option")
+	}
+	if field.choice < 0 || field.choice >= len(field.options) {
+		t.Fatalf("agent choice %d out of range for options %v", field.choice, field.options)
+	}
+	if field.options[field.choice] == "" {
+		t.Fatalf("agent current option should be non-empty, options=%v choice=%d", field.options, field.choice)
+	}
+	before := field.choice
+	count := len(field.options)
+	m.bots.form.cursor = agentIx
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyRight})
+	agentIx = botsViewFieldIndex(m, "agent")
+	if agentIx < 0 {
+		t.Fatalf("agent field missing after right-arrow, fields=%v", m.bots.form.fields)
+	}
+	field = m.bots.form.fields[agentIx]
+	if want := (before + 1) % count; field.choice != want {
+		t.Fatalf("right on agent should advance choice %d -> %d, got %d (options=%v)", before, want, field.choice, field.options)
+	}
+	row, ok := m.selectedBot()
+	if !ok {
+		t.Fatal("no selected bot for edit form")
+	}
+	row.manifest.Agent = "sentinel-agent"
+	m.openBotEditForm(row)
+	agentIx = botsViewFieldIndex(m, "agent")
+	if agentIx < 0 {
+		t.Fatalf("edit form missing agent field, fields=%v", m.bots.form.fields)
+	}
+	field = m.bots.form.fields[agentIx]
+	found := false
+	for _, opt := range field.options {
+		if opt == "sentinel-agent" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("edit form agent options should contain sentinel-agent, options=%v", field.options)
+	}
+	if field.choice < 0 || field.choice >= len(field.options) || field.options[field.choice] != "sentinel-agent" {
+		t.Fatalf("edit form should preselect sentinel-agent, options=%v choice=%d", field.options, field.choice)
+	}
+}
+
+func botsViewRightOnSchedule(t *testing.T, m *OS) {
+	t.Helper()
+	ix := botsViewFieldIndex(m, "schedule")
+	if ix < 0 {
+		t.Fatalf("form missing schedule field, fields=%v", m.bots.form.fields)
+	}
+	m.bots.form.cursor = ix
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyRight})
+}
+
+func botsViewRequireFields(t *testing.T, m *OS, present, absent []string) {
+	t.Helper()
+	for _, key := range present {
+		if botsViewFieldIndex(m, key) < 0 {
+			t.Fatalf("form missing field %q, fields=%v", key, m.bots.form.fields)
+		}
+	}
+	for _, key := range absent {
+		if ix := botsViewFieldIndex(m, key); ix >= 0 {
+			t.Fatalf("form should not have field %q, fields=%v", key, m.bots.form.fields)
+		}
+	}
+}
+
+func botsViewCreateTriggers(t *testing.T, fake *botsViewFake) []bots.Trigger {
+	t.Helper()
+	params := fake.verbParams["create-bot"]
+	if params == nil {
+		t.Fatalf("no create-bot call, verbs=%v", fake.verbs)
+	}
+	triggers, ok := params["triggers"].([]bots.Trigger)
+	if !ok || len(triggers) != 1 {
+		t.Fatalf("create-bot triggers = %v, want one trigger; params=%v", params["triggers"], params)
+	}
+	return triggers
+}
+
+func TestBotsScheduleInlineFields(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	ix := botsViewFieldIndex(m, "schedule")
+	if ix < 0 {
+		t.Fatalf("new form missing schedule field, fields=%v", m.bots.form.fields)
+	}
+	field := m.bots.form.fields[ix]
+	if field.kind != botFieldEnum {
+		t.Fatalf("schedule field should be enum, kind=%v", field.kind)
+	}
+	wantModes := []string{"Manual", "Interval", "Cron", "Date & Time"}
+	if len(field.options) != len(wantModes) {
+		t.Fatalf("schedule options = %v, want %v", field.options, wantModes)
+	}
+	for i, want := range wantModes {
+		if field.options[i] != want {
+			t.Fatalf("schedule options = %v, want %v", field.options, wantModes)
+		}
+	}
+	if field.choice != 0 {
+		t.Fatalf("schedule should default to Manual choice 0, got %d", field.choice)
+	}
+	if m.bots.form.picker == nil {
+		t.Fatal("new form should have a schedule picker")
+	}
+	botsViewRequireFields(t, m, nil, []string{"schedEvery", "schedCustom", "schedDays", "schedTime", "schedRaw", "schedDate"})
+
+	botsViewRightOnSchedule(t, m)
+	botsViewRequireFields(t, m, []string{"schedEvery", "schedCustom"}, []string{"schedDays", "schedTime", "schedRaw", "schedDate"})
+
+	botsViewRightOnSchedule(t, m)
+	botsViewRequireFields(t, m, []string{"schedDays", "schedTime", "schedRaw"}, []string{"schedEvery", "schedCustom", "schedDate"})
+
+	botsViewRightOnSchedule(t, m)
+	botsViewRequireFields(t, m, []string{"schedDate"}, []string{"schedEvery", "schedCustom", "schedDays", "schedRaw"})
+
+	botsViewRightOnSchedule(t, m)
+	botsViewRequireFields(t, m, nil, []string{"schedEvery", "schedCustom", "schedDays", "schedTime", "schedRaw", "schedDate"})
+
+	botsViewRightOnSchedule(t, m)
+	botsViewRequireFields(t, m, []string{"schedEvery", "schedCustom"}, []string{"schedDays", "schedTime", "schedRaw", "schedDate"})
+
+	ix = botsViewFieldIndex(m, "schedEvery")
+	if ix < 0 {
+		t.Fatalf("interval form missing schedEvery field, fields=%v", m.bots.form.fields)
+	}
+	everyField := &m.bots.form.fields[ix]
+	everyField.choice = indexOf(everyField.options, "1h")
+	m.botFormEnumChanged(everyField)
+	m.bots.form.idLine.Set("sched-bot")
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if m.bots.err != "" {
+		t.Fatalf("submit with 1h interval should succeed, err=%q", m.bots.err)
+	}
+	tr := botsViewCreateTriggers(t, fake)[0]
+	if tr.Kind != bots.TriggerInterval {
+		t.Fatalf("trigger kind = %q, want interval", tr.Kind)
+	}
+	if tr.Every != "1h" {
+		t.Fatalf("trigger every = %q, want 1h", tr.Every)
+	}
+}
+
+func TestBotsScheduleCronAndOnce(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	botsViewRightOnSchedule(t, m)
+	botsViewRightOnSchedule(t, m)
+	picker := m.bots.form.picker
+	if picker == nil {
+		t.Fatal("cron form should have a schedule picker")
+	}
+	picker.wdToggle()
+	if !picker.weekdays[0] {
+		t.Fatal("wdToggle at cursor 0 should select Monday")
+	}
+	picker.timeLine.Set("09:30")
+	m.bots.form.idLine.Set("cron-bot")
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if m.bots.err != "" {
+		t.Fatalf("cron submit should succeed, err=%q", m.bots.err)
+	}
+	tr := botsViewCreateTriggers(t, fake)[0]
+	if tr.Kind != bots.TriggerCron {
+		t.Fatalf("trigger kind = %q, want cron", tr.Kind)
+	}
+	if tr.Expr != "30 9 * * 1" {
+		t.Fatalf("trigger expr = %q, want %q", tr.Expr, "30 9 * * 1")
+	}
+
+	fake2 := &botsViewFake{}
+	m2 := newBotsViewOS(t, 140, 40, fake2)
+	m2.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	botsViewRightOnSchedule(t, m2)
+	botsViewRightOnSchedule(t, m2)
+	botsViewRightOnSchedule(t, m2)
+	picker2 := m2.bots.form.picker
+	if picker2 == nil {
+		t.Fatal("once form should have a schedule picker")
+	}
+	picker2.dateLine.Set("2026-03-31")
+	picker2.timeLine.Set("10:15")
+	m2.bots.form.idLine.Set("once-bot")
+	m2.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if m2.bots.err != "" {
+		t.Fatalf("once submit should succeed, err=%q", m2.bots.err)
+	}
+	tr2 := botsViewCreateTriggers(t, fake2)[0]
+	if tr2.Kind != bots.TriggerOnce {
+		t.Fatalf("trigger kind = %q, want once", tr2.Kind)
+	}
+	if !strings.HasPrefix(tr2.At, "2026-03-31T10:15") {
+		t.Fatalf("trigger at = %q, want prefix 2026-03-31T10:15", tr2.At)
+	}
+}
+
+func TestBotsScheduleInvalidTime(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	botsViewRightOnSchedule(t, m)
+	botsViewRightOnSchedule(t, m)
+	botsViewRightOnSchedule(t, m)
+	picker := m.bots.form.picker
+	if picker == nil {
+		t.Fatal("once form should have a schedule picker")
+	}
+	picker.timeLine.Set("25:99")
+	m.bots.form.idLine.Set("bad-bot")
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if m.bots.err == "" {
+		t.Fatal("submit with invalid time 25:99 should set an error")
+	}
+	if _, ok := fake.verbParams["create-bot"]; ok {
+		t.Fatalf("invalid time should not call create-bot, verbs=%v", fake.verbs)
+	}
+}
+
+func TestBotsScheduleEditPreselect(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	row := botRow{manifest: bots.BotManifest{
+		ID:       "sched-edit-bot",
+		Triggers: []bots.Trigger{{Kind: bots.TriggerInterval, Every: "6h"}},
+	}}
+	m.openBotEditForm(row)
+	if !m.bots.form.pickerOK {
+		t.Fatal("edit form for interval bot should set pickerOK")
+	}
+	picker := m.bots.form.picker
+	if picker == nil {
+		t.Fatal("edit form should have a schedule picker")
+	}
+	ix := botsViewFieldIndex(m, "schedule")
+	if ix < 0 {
+		t.Fatalf("edit form missing schedule field, fields=%v", m.bots.form.fields)
+	}
+	if got := m.bots.form.fields[ix].choice; got != 1 {
+		t.Fatalf("schedule choice = %d, want 1 (Interval); options=%v", got, m.bots.form.fields[ix].options)
+	}
+	everyIx := botsViewFieldIndex(m, "schedEvery")
+	if everyIx < 0 {
+		t.Fatalf("edit form missing schedEvery field, fields=%v", m.bots.form.fields)
+	}
+	everyField := m.bots.form.fields[everyIx]
+	if want := indexOf(picker.chips, "6h"); everyField.choice != want {
+		t.Fatalf("schedEvery choice = %d, want %d for 6h; options=%v chips=%v", everyField.choice, want, everyField.options, picker.chips)
+	}
+	if got := everyField.options[everyField.choice]; got != "6h" {
+		t.Fatalf("schedEvery current option = %q, want 6h", got)
 	}
 }

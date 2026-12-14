@@ -1,6 +1,11 @@
 package app
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/Gaurav-Gosain/tuios/internal/config"
+)
 
 // TestCKCanvasDrawKeepsWideChars guards the cell copy draw() makes from the
 // one-line buffer onto the canvas. Copying the zero-width continuation cell
@@ -34,5 +39,31 @@ func TestCKCanvasDrawKeepsWideCharsAfterASCII(t *testing.T) {
 	}
 	if cell := c.buf.CellAt(4, 0); cell == nil || cell.Width != 0 || cell.Content != "" {
 		t.Fatalf("cell at col 4: want the zero-width continuation of 안, got %+v", cell)
+	}
+}
+
+func TestCockpitHintsIncludeBots(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Keybindings.PrefixMode["open_bots"] = []string{"B"}
+	m := newTestOS(newTestWindow(t, "bots-hint-0001", 60, 20))
+	m.Width, m.Height = 120, 40
+	m.UserConfig = &config.UserConfig{}
+	m.KeybindRegistry = config.NewKeybindRegistry(cfg)
+	want := m.Settings.LeaderKey + ", B"
+	found := false
+	for _, h := range m.cockpitHints(time.Time{}) {
+		if h.Label == "bots" && h.Key == want {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("cockpitHints missing bots hint %q: %+v", want, m.cockpitHints(time.Time{}))
+	}
+	delete(cfg.Keybindings.PrefixMode, "open_bots")
+	m.KeybindRegistry = config.NewKeybindRegistry(cfg)
+	for _, h := range m.cockpitHints(time.Time{}) {
+		if h.Label == "bots" {
+			t.Fatalf("cockpitHints has bots hint %q with no open_bots binding: %+v", h.Key, m.cockpitHints(time.Time{}))
+		}
 	}
 }

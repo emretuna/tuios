@@ -2,11 +2,14 @@ package app
 
 import (
 	"fmt"
+	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/Gaurav-Gosain/tuios/internal/bots"
+	"github.com/Gaurav-Gosain/tuios/internal/harness"
 	"github.com/Gaurav-Gosain/tuios/internal/jsonx"
 	"github.com/Gaurav-Gosain/tuios/internal/textedit"
 )
@@ -46,7 +49,6 @@ type botsOverlayState struct {
 	logsCursor    int
 	confirmDelete bool
 	err           string
-	picker        *schedulePicker
 	region        botRegion
 	detailOpen    bool
 	listScroll    int
@@ -69,7 +71,7 @@ type botFieldKind int
 const (
 	botFieldText botFieldKind = iota
 	botFieldEnum
-	botFieldSchedule
+	botFieldWeekdays
 )
 
 type botField struct {
@@ -90,11 +92,11 @@ type botForm struct {
 	argLines     map[string]*textedit.Line
 	idLine       textedit.Line
 	nameLine     textedit.Line
-	agentLine    textedit.Line
+	taskLine     textedit.Line
+	agentCurrent string
 	cwdLine      textedit.Line
-	schedule     bots.Trigger
-	scheduleOK   bool
-	scheduleText string
+	picker       *schedulePicker
+	pickerOK     bool
 }
 
 func (f *botForm) editing() bool { return f.editingID != "" }
@@ -106,7 +108,6 @@ func (m *OS) OpenBots() {
 	m.bots.cursor = 0
 	m.bots.err = ""
 	m.bots.confirmDelete = false
-	m.bots.picker = nil
 	m.bots.form = botForm{}
 	m.bots.region = botRegionList
 	m.bots.detailOpen = false
@@ -126,7 +127,6 @@ func (m *OS) OpenBots() {
 func (m *OS) CloseBots() {
 	m.ShowBots = false
 	m.bots.form = botForm{}
-	m.bots.picker = nil
 	m.bots.confirmDelete = false
 	m.bots.err = ""
 }
@@ -226,7 +226,7 @@ type BotsRefreshMsg struct{}
 
 func (m *OS) refreshBotsLive() {
 	st := &m.bots
-	if !m.ShowBots || st.mode != botModeList || st.picker != nil {
+	if !m.ShowBots || st.mode != botModeList {
 		return
 	}
 	selID := ""
@@ -244,18 +244,6 @@ func (m *OS) refreshBotsLive() {
 // BotsOverlayKey handles one key in the Bots overlay.
 func (m *OS) BotsOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 	st := &m.bots
-	if st.picker != nil {
-		if st.picker.Key(msg) {
-			if !st.picker.cancelled {
-				if tr, err := st.picker.Result(); err == nil {
-					st.form.schedule = tr
-					st.form.scheduleOK = true
-				}
-			}
-			st.picker = nil
-		}
-		return nil
-	}
 	if st.mode == botModeList && st.confirmDelete {
 		switch msg.String() {
 		case "y":
@@ -447,7 +435,7 @@ func (m *OS) botDetailKey(msg tea.KeyPressMsg) tea.Cmd {
 
 func (m *OS) openBotNewForm() {
 	st := &m.bots
-	st.form = botForm{argLines: map[string]*textedit.Line{}, schedule: bots.Trigger{Kind: bots.TriggerManual}, scheduleOK: true}
+	st.form = botForm{argLines: map[string]*textedit.Line{}, picker: newSchedulePicker(nil, time.Now()), pickerOK: true}
 	st.form.templateIx = 0
 	st.mode = botModeForm
 	st.err = ""
@@ -459,14 +447,16 @@ func (m *OS) openBotEditForm(row botRow) {
 	f := &st.form
 	*f = botForm{argLines: map[string]*textedit.Line{}, editingID: row.manifest.ID}
 	f.nameLine.Set(row.manifest.Name)
-	f.agentLine.Set(row.manifest.Agent)
+	f.taskLine.Set(row.manifest.Task)
+	f.agentCurrent = row.manifest.Agent
 	f.cwdLine.Set(row.manifest.Cwd)
 	man := row.manifest
 	if len(man.Triggers) == 1 && man.Triggers[0].Kind != bots.TriggerEvent {
-		f.schedule = man.Triggers[0]
-		f.scheduleOK = true
+		tr := man.Triggers[0]
+		f.picker = newSchedulePicker(&tr, time.Now())
+		f.pickerOK = true
 	} else {
-		f.scheduleText = bots.FormatTriggers(man.Triggers)
+		f.picker = newSchedulePicker(nil, time.Now())
 	}
 	st.mode = botModeForm
 	st.err = ""
@@ -497,8 +487,90 @@ func orDefault(s, def string) string {
 	return s
 }
 
+func (m *OS) botAgentOptions() []string {
+	seen := map[string]int{}
+	for _, e := range m.agentEntries(m.BuildSessionTree().Sessions) {
+		if e.Harness == "" {
+			continue
+		}
+		seen[e.Harness]++
+	}
+	type agentInfo struct {
+		id   string
+		cmd  string
+		seen int
+	}
+	var agents []agentInfo
+	byID := map[string]int{}
+	add := func(id, cmd string, n int) {
+		if i, ok := byID[id]; ok {
+			agents[i].seen = n
+			if cmd != "" {
+				agents[i].cmd = cmd
+			}
+			return
+		}
+		byID[id] = len(agents)
+		agents = append(agents, agentInfo{id: id, cmd: cmd, seen: n})
+	}
+	for id, n := range seen {
+		add(id, id, n)
+	}
+	var installed []agentInfo
+	if reg, _ := harness.Load(harness.UserDir()); reg != nil {
+		for _, id := range reg.IDs() {
+			mf := reg.Lookup(id)
+			cmd := mf.Command()
+			if _, err := exec.LookPath(cmd); err != nil {
+				continue
+			}
+			if _, ok := byID[id]; ok {
+				agents[byID[id]].cmd = cmd
+			} else {
+				installed = append(installed, agentInfo{id: id, cmd: cmd})
+			}
+		}
+	}
+	slices.SortStableFunc(agents, func(a, b agentInfo) int {
+		if a.seen != b.seen {
+			return b.seen - a.seen
+		}
+		return strings.Compare(a.id, b.id)
+	})
+	agents = append(agents, installed...)
+	var opts []string
+	for _, a := range agents {
+		for _, s := range []string{a.id, a.cmd} {
+			if s == "" || slices.Contains(opts, s) {
+				continue
+			}
+			opts = append(opts, s)
+		}
+	}
+	if len(opts) == 0 {
+		return []string{"claude"}
+	}
+	return opts
+}
+
 func (m *OS) rebuildBotFormFields() {
 	f := &m.bots.form
+	oldAgent := ""
+	for _, of := range f.fields {
+		if of.key == "agent" && of.kind == botFieldEnum && of.choice >= 0 && of.choice < len(of.options) {
+			oldAgent = of.options[of.choice]
+		}
+	}
+	agentOpts := m.botAgentOptions()
+	agentChoice := 0
+	if f.editing() {
+		if f.agentCurrent != "" && !slices.Contains(agentOpts, f.agentCurrent) {
+			agentOpts = append([]string{f.agentCurrent}, agentOpts...)
+		}
+		agentChoice = indexOf(agentOpts, f.agentCurrent)
+	} else if oldAgent != "" && slices.Contains(agentOpts, oldAgent) {
+		agentChoice = indexOf(agentOpts, oldAgent)
+	}
 	fields := []botField{}
 	if !f.editing() {
 		opts := []string{"Blank"}
@@ -506,6 +578,9 @@ func (m *OS) rebuildBotFormFields() {
 			opts = append(opts, tpl.ID)
 		}
 		fields = append(fields, botField{label: "Template", key: "template", kind: botFieldEnum, options: opts, choice: f.templateIx})
+		if f.templateIx == 0 {
+			fields = append(fields, botField{label: "Task", key: "task", kind: botFieldText, line: &f.taskLine})
+		}
 		if f.templateIx > 0 && f.templateIx-1 < len(m.bots.templates) {
 			tpl := m.bots.templates[f.templateIx-1]
 			for _, arg := range tpl.Args {
@@ -522,19 +597,50 @@ func (m *OS) rebuildBotFormFields() {
 		}
 		fields = append(fields, botField{label: "ID", key: "id", kind: botFieldText, line: &f.idLine})
 	}
+	fields = append(fields, botField{label: "Name", key: "name", kind: botFieldText, line: &f.nameLine})
+	if f.editing() {
+		fields = append(fields, botField{label: "Task", key: "task", kind: botFieldText, line: &f.taskLine})
+	}
 	fields = append(fields,
-		botField{label: "Name", key: "name", kind: botFieldText, line: &f.nameLine},
 		botField{label: "Runtime", key: "runtime", kind: botFieldEnum, options: bots.RuntimeModes, choice: 0},
-		botField{label: "Agent", key: "agent", kind: botFieldText, line: &f.agentLine},
+		botField{label: "Agent", key: "agent", kind: botFieldEnum, options: agentOpts, choice: agentChoice},
 		botField{label: "Isolation", key: "isolation", kind: botFieldEnum, options: bots.IsolationModes, choice: 0},
 		botField{label: "Cwd", key: "cwd", kind: botFieldText, line: &f.cwdLine},
-		botField{label: "Schedule", key: "schedule", kind: botFieldSchedule},
 	)
+	schedChoice := 0
+	if f.picker != nil {
+		schedChoice = f.picker.mode
+	}
+	fields = append(fields, botField{label: "Schedule", key: "schedule", kind: botFieldEnum, options: scheduleModeNames, choice: schedChoice})
+	if f.picker != nil {
+		p := f.picker
+		switch p.mode {
+		case scheduleInterval:
+			fields = append(fields,
+				botField{label: "Every", key: "schedEvery", kind: botFieldEnum, options: p.chips, choice: p.chipIx},
+				botField{label: "Custom every", key: "schedCustom", kind: botFieldText, line: &p.custom},
+			)
+		case scheduleCron:
+			fields = append(fields,
+				botField{label: "Days", key: "schedDays", kind: botFieldWeekdays},
+				botField{label: "Time", key: "schedTime", kind: botFieldText, line: &p.timeLine},
+				botField{label: "Cron", key: "schedRaw", kind: botFieldText, line: &p.raw},
+			)
+		case scheduleOnce:
+			fields = append(fields,
+				botField{label: "Date", key: "schedDate", kind: botFieldText, line: &p.dateLine},
+				botField{label: "Time", key: "schedTime", kind: botFieldText, line: &p.timeLine},
+			)
+		}
+	}
 	old := map[string]int{}
 	for _, of := range f.fields {
 		old[of.key] = of.choice
 	}
 	for i := range fields {
+		if fields[i].key == "agent" || fields[i].key == "schedule" || fields[i].key == "schedEvery" {
+			continue
+		}
 		if c, ok := old[fields[i].key]; ok && fields[i].kind == botFieldEnum {
 			fields[i].choice = c
 		}
@@ -542,15 +648,6 @@ func (m *OS) rebuildBotFormFields() {
 	f.fields = fields
 	if f.cursor >= len(fields) {
 		f.cursor = max(len(fields)-1, 0)
-	}
-}
-
-func (m *OS) openSchedulePicker() {
-	st := &m.bots
-	f := &st.form
-	if f.scheduleOK {
-		tr := f.schedule
-		st.picker = newSchedulePicker(&tr, time.Now())
 	}
 }
 
@@ -592,8 +689,10 @@ func (m *OS) botFormKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	case "enter":
-		if field.kind == botFieldSchedule {
-			m.openSchedulePicker()
+		if field.kind == botFieldWeekdays {
+			if f.picker != nil {
+				f.picker.wdToggle()
+			}
 			return nil
 		}
 		if f.cursor == len(f.fields)-1 {
@@ -612,6 +711,17 @@ func (m *OS) botFormKey(msg tea.KeyPressMsg) tea.Cmd {
 		case "l", "right", " ", "space":
 			field.choice = (field.choice + 1) % len(field.options)
 			m.botFormEnumChanged(field)
+		}
+	case botFieldWeekdays:
+		if f.picker != nil {
+			switch key {
+			case "h", "left":
+				f.picker.wdMove(-1)
+			case "l", "right":
+				f.picker.wdMove(1)
+			case " ", "space":
+				f.picker.wdToggle()
+			}
 		}
 	case botFieldText:
 		if field.line != nil {
@@ -637,6 +747,15 @@ func (m *OS) botFormEnumChanged(field *botField) {
 			}
 		}
 		m.rebuildBotFormFields()
+	case "schedule":
+		if f.picker != nil {
+			f.picker.setMode(field.choice)
+		}
+		m.rebuildBotFormFields()
+	case "schedEvery":
+		if f.picker != nil {
+			f.picker.chipIx = field.choice
+		}
 	}
 }
 
@@ -659,6 +778,16 @@ func (m *OS) submitBotForm() {
 		}
 		return def
 	}
+	tr := bots.Trigger{Kind: bots.TriggerManual}
+	if f.picker != nil {
+		var err error
+		tr, err = f.picker.Result()
+		if err != nil {
+			st.err = err.Error()
+			return
+		}
+	}
+
 	if f.editing() {
 		params := map[string]any{"id": f.editingID}
 		if v := text("name"); v != "" {
@@ -667,8 +796,11 @@ func (m *OS) submitBotForm() {
 		if fld := byKey["runtime"]; fld != nil {
 			params["runtime_mode"] = fld.options[fld.choice]
 		}
-		if v := text("agent"); v != "" {
-			params["agent"] = v
+		if v := text("task"); v != "" {
+			params["task"] = v
+		}
+		if fld := byKey["agent"]; fld != nil && len(fld.options) > 0 {
+			params["agent"] = fld.options[fld.choice]
 		}
 		if fld := byKey["isolation"]; fld != nil {
 			params["isolation"] = fld.options[fld.choice]
@@ -676,8 +808,8 @@ func (m *OS) submitBotForm() {
 		if v := text("cwd"); v != "" {
 			params["cwd"] = v
 		}
-		if f.scheduleOK {
-			params["triggers"] = []bots.Trigger{f.schedule}
+		if f.pickerOK {
+			params["triggers"] = []bots.Trigger{tr}
 		}
 		if _, err := m.botVerbCall("update-bot", params); err != nil {
 			st.err = err.Error()
@@ -706,14 +838,17 @@ func (m *OS) submitBotForm() {
 			params["name"] = v
 		}
 		params["runtime_mode"] = enum("runtime", bots.RuntimeTUI)
-		if v := text("agent"); v != "" {
-			params["agent"] = v
+		if f.templateIx == 0 {
+			if v := text("task"); v != "" {
+				params["task"] = v
+			}
 		}
+		params["agent"] = enum("agent", "claude")
 		params["isolation"] = enum("isolation", bots.IsolationShared)
 		if v := text("cwd"); v != "" {
 			params["cwd"] = v
 		}
-		params["triggers"] = []bots.Trigger{f.schedule}
+		params["triggers"] = []bots.Trigger{tr}
 		if _, err := m.botVerbCall("create-bot", params); err != nil {
 			st.err = err.Error()
 			return
@@ -731,11 +866,11 @@ func botFieldValue(field botField, f *botForm) string {
 			return field.options[field.choice]
 		}
 		return ""
-	case botFieldSchedule:
-		if !f.scheduleOK {
-			return f.scheduleText
+	case botFieldWeekdays:
+		if f.picker == nil {
+			return ""
 		}
-		return bots.FormatTriggers([]bots.Trigger{f.schedule})
+		return f.picker.weekdaySummary()
 	default:
 		if field.line != nil {
 			return field.line.String()

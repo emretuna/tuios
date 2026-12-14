@@ -2085,6 +2085,11 @@ func (m *OS) cockpitHints(now time.Time) []overlay.Hint {
 	if m.Inbox.ck.regionBox[ckRegionFocus].shown() {
 		hints = append(hints, overlay.Optional(m.keyHints(config.ActionInboxRegionNext, "next region"))...)
 	}
+	if m.KeybindRegistry != nil {
+		if keys := m.KeybindRegistry.GetKeys("open_bots"); len(keys) > 0 {
+			hints = append(hints, overlay.Optional([]overlay.Hint{{Key: m.Settings.LeaderKey + ", " + keys[0], Label: "bots"}})...)
+		}
+	}
 	hints = append(hints, overlay.Hint{Key: "?", Label: "all keys"})
 	return append(hints, m.cockpitEscHints()...)
 }
