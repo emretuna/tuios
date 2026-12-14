@@ -326,8 +326,8 @@ func TestBotsPickerSheet(t *testing.T) {
 		present, absent []string
 	}{
 		{"Interval", []string{"schedEvery", "schedCustom"}, []string{"schedDays", "schedTime", "schedRaw", "schedDate"}},
-		{"Cron", []string{"schedDays", "schedTime", "schedRaw"}, []string{"schedEvery", "schedCustom", "schedDate"}},
-		{"Date & Time", []string{"schedDate"}, []string{"schedEvery", "schedCustom", "schedDays", "schedRaw"}},
+		{"Cron", []string{"schedDays", "schedTime"}, []string{"schedEvery", "schedCustom", "schedDate", "schedRaw"}},
+		{"Date & Time", []string{"schedDate", "schedTime"}, []string{"schedEvery", "schedCustom", "schedDays", "schedRaw"}},
 	} {
 		botsViewRightOnSchedule(t, m)
 		botsViewRequireFields(t, m, tc.present, tc.absent)
@@ -555,6 +555,38 @@ func TestBotsAgentFieldIsSelection(t *testing.T) {
 	}
 }
 
+func TestBotsScheduleEditEventBotPersists(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	row := botRow{manifest: bots.BotManifest{
+		ID:       "event-bot",
+		Triggers: []bots.Trigger{{Kind: bots.TriggerEvent, On: []string{"session_end"}}},
+	}}
+	m.openBotEditForm(row)
+	if m.bots.form.pickerOK {
+		t.Fatal("edit form for event bot should start with pickerOK false")
+	}
+	botsViewRightOnSchedule(t, m)
+	if !m.bots.form.pickerOK {
+		t.Fatal("changing the schedule mode should mark the schedule for saving")
+	}
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if m.bots.err != "" {
+		t.Fatalf("submit should succeed, err=%q", m.bots.err)
+	}
+	params := fake.verbParams["update-bot"]
+	if params == nil {
+		t.Fatalf("no update-bot call, verbs=%v", fake.verbs)
+	}
+	triggers, ok := params["triggers"].([]bots.Trigger)
+	if !ok || len(triggers) != 1 {
+		t.Fatalf("update-bot triggers = %v, want one trigger; params=%v", params["triggers"], params)
+	}
+	if triggers[0].Kind != bots.TriggerInterval {
+		t.Fatalf("trigger kind = %q, want interval", triggers[0].Kind)
+	}
+}
+
 func botsViewRightOnSchedule(t *testing.T, m *OS) {
 	t.Helper()
 	ix := botsViewFieldIndex(m, "schedule")
@@ -625,7 +657,7 @@ func TestBotsScheduleInlineFields(t *testing.T) {
 	botsViewRequireFields(t, m, []string{"schedEvery", "schedCustom"}, []string{"schedDays", "schedTime", "schedRaw", "schedDate"})
 
 	botsViewRightOnSchedule(t, m)
-	botsViewRequireFields(t, m, []string{"schedDays", "schedTime", "schedRaw"}, []string{"schedEvery", "schedCustom", "schedDate"})
+	botsViewRequireFields(t, m, []string{"schedDays", "schedTime"}, []string{"schedEvery", "schedCustom", "schedDate", "schedRaw"})
 
 	botsViewRightOnSchedule(t, m)
 	botsViewRequireFields(t, m, []string{"schedDate"}, []string{"schedEvery", "schedCustom", "schedDays", "schedRaw"})
@@ -671,7 +703,7 @@ func TestBotsScheduleCronAndOnce(t *testing.T) {
 	if !picker.weekdays[0] {
 		t.Fatal("wdToggle at cursor 0 should select Monday")
 	}
-	picker.timeLine.Set("09:30")
+	picker.hour, picker.minute = 9, 30
 	m.bots.form.idLine.Set("cron-bot")
 	m.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	if m.bots.err != "" {
@@ -695,8 +727,8 @@ func TestBotsScheduleCronAndOnce(t *testing.T) {
 	if picker2 == nil {
 		t.Fatal("once form should have a schedule picker")
 	}
-	picker2.dateLine.Set("2026-03-31")
-	picker2.timeLine.Set("10:15")
+	picker2.year, picker2.month, picker2.day = 2026, 3, 31
+	picker2.hour, picker2.minute = 10, 15
 	m2.bots.form.idLine.Set("once-bot")
 	m2.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	if m2.bots.err != "" {
@@ -711,7 +743,41 @@ func TestBotsScheduleCronAndOnce(t *testing.T) {
 	}
 }
 
-func TestBotsScheduleInvalidTime(t *testing.T) {
+func TestBotsScheduleCronRawCustomEdit(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	botsViewRightOnSchedule(t, m)
+	botsViewRightOnSchedule(t, m)
+	botsViewRequireFields(t, m, []string{"schedDays", "schedTime"}, []string{"schedRaw"})
+	row := botRow{manifest: bots.BotManifest{
+		ID:       "raw-cron-bot",
+		Triggers: []bots.Trigger{{Kind: bots.TriggerCron, Expr: "0 9 1 * *"}},
+	}}
+	m.openBotEditForm(row)
+	ix := botsViewFieldIndex(m, "schedule")
+	if ix < 0 || m.bots.form.fields[ix].choice != scheduleCron {
+		t.Fatalf("edit form schedule choice = %v, want Cron", m.bots.form.fields)
+	}
+	botsViewRequireFields(t, m, []string{"schedDays", "schedTime", "schedRaw"}, nil)
+	picker := m.bots.form.picker
+	if picker == nil || !picker.rawCustom {
+		t.Fatalf("edit picker rawCustom = %v, want true", picker)
+	}
+	daysIx := botsViewFieldIndex(m, "schedDays")
+	m.bots.form.cursor = daysIx
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: ' ', Text: " "})
+	if picker.rawCustom {
+		t.Fatal("weekday toggle should clear rawCustom")
+	}
+	botsViewRequireFields(t, m, []string{"schedDays", "schedTime"}, []string{"schedRaw"})
+	tr, err := picker.Result()
+	if err != nil || tr.Expr != "0 9 * * 0,2,3,4,5,6" {
+		t.Fatalf("after toggle Result = %+v err=%v, want builder expr", tr, err)
+	}
+}
+
+func TestBotsScheduleCalendarAndTimeForm(t *testing.T) {
 	fake := &botsViewFake{}
 	m := newBotsViewOS(t, 140, 40, fake)
 	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
@@ -722,14 +788,87 @@ func TestBotsScheduleInvalidTime(t *testing.T) {
 	if picker == nil {
 		t.Fatal("once form should have a schedule picker")
 	}
-	picker.timeLine.Set("25:99")
-	m.bots.form.idLine.Set("bad-bot")
-	m.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
-	if m.bots.err == "" {
-		t.Fatal("submit with invalid time 25:99 should set an error")
+	picker.year, picker.month, picker.day = 2026, 3, 15
+	picker.hour, picker.minute = 9, 0
+	picker.timePart = 0
+	picker.pendingDigit = -1
+	dateIx := botsViewFieldIndex(m, "schedDate")
+	if dateIx < 0 {
+		t.Fatalf("once form missing schedDate field, fields=%v", m.bots.form.fields)
 	}
-	if _, ok := fake.verbParams["create-bot"]; ok {
-		t.Fatalf("invalid time should not call create-bot, verbs=%v", fake.verbs)
+	if got := m.bots.form.fields[dateIx].kind; got != botFieldCalendar {
+		t.Fatalf("schedDate kind = %v, want calendar", got)
+	}
+	m.bots.form.cursor = dateIx
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'l', Text: "l"})
+	if picker.day != 16 {
+		t.Fatalf("l on calendar day = %d, want 16", picker.day)
+	}
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyRight})
+	if picker.month != 4 || picker.day != 16 {
+		t.Fatalf("KeyRight on calendar = %04d-%02d-%02d, want 2026-04-16", picker.year, picker.month, picker.day)
+	}
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyLeft})
+	if picker.month != 3 || picker.day != 16 {
+		t.Fatalf("KeyLeft on calendar = %04d-%02d-%02d, want 2026-03-16", picker.year, picker.month, picker.day)
+	}
+	text := botsViewText(m)
+	if !strings.Contains(text, "< March 2026 >") || !strings.Contains(text, "[16]") {
+		t.Fatalf("once sheet should render calendar header with bracketed day 16:\n%s", text)
+	}
+	foundPrev, foundNext := false, false
+	for _, hit := range m.bots.sheetHits {
+		foundPrev = foundPrev || hit.action == "calprev"
+		foundNext = foundNext || hit.action == "calnext"
+	}
+	if !foundPrev || !foundNext {
+		t.Fatalf("once sheet should register calendar arrow hits, got %v", m.bots.sheetHits)
+	}
+	m.botSheetAction("calnext")
+	if picker.month != 4 || m.bots.form.fields[m.bots.form.cursor].key != "schedDate" {
+		t.Fatalf("calnext month=%d cursor field=%q, want April on schedDate", picker.month, m.bots.form.fields[m.bots.form.cursor].key)
+	}
+	m.botSheetAction("calprev")
+	if picker.month != 3 {
+		t.Fatalf("calprev month=%d, want 3", picker.month)
+	}
+	timeIx := botsViewFieldIndex(m, "schedTime")
+	if timeIx < 0 {
+		t.Fatalf("once form missing schedTime field, fields=%v", m.bots.form.fields)
+	}
+	m.bots.form.cursor = timeIx
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: '1', Text: "1"})
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: '0', Text: "0"})
+	if picker.hour != 10 {
+		t.Fatalf("typing 10 hour = %d, want 10", picker.hour)
+	}
+	m.bots.form.idLine.Set("cal-bot")
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if m.bots.err != "" {
+		t.Fatalf("once submit should succeed, err=%q", m.bots.err)
+	}
+	tr := botsViewCreateTriggers(t, fake)[0]
+	if tr.Kind != bots.TriggerOnce || !strings.HasPrefix(tr.At, "2026-03-16T10:") {
+		t.Fatalf("trigger = %+v, want once At prefix 2026-03-16T10:", tr)
+	}
+}
+
+func TestBotsSheetOnceAtHeight24(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 24, fake)
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	botsViewRightOnSchedule(t, m)
+	botsViewRightOnSchedule(t, m)
+	botsViewRightOnSchedule(t, m)
+	s, _, _, _ := m.renderBotsView()
+	lines := strings.Split(s, "\n")
+	if len(lines) > 24 {
+		t.Fatalf("once sheet at height 24 rendered %d lines", len(lines))
+	}
+	for i, line := range lines {
+		if got := ansi.StringWidth(ansi.Strip(line)); got > 140 {
+			t.Fatalf("once sheet line %d is %d cells:\n%s", i, got, ansi.Strip(line))
+		}
 	}
 }
 

@@ -914,6 +914,20 @@ func (m *OS) botSheetAction(action string) {
 				}
 			}
 		}
+	case action == "calprev" || action == "calnext":
+		if f.picker != nil {
+			delta := 1
+			if action == "calprev" {
+				delta = -1
+			}
+			f.picker.addMonths(delta)
+			for i := range f.fields {
+				if f.fields[i].key == "schedDate" {
+					f.cursor = i
+					break
+				}
+			}
+		}
 	case strings.HasPrefix(action, "wd:"):
 		if f.picker != nil {
 			if idx, err := strconv.Atoi(strings.TrimPrefix(action, "wd:")); err == nil && idx >= 0 && idx < 7 {
@@ -1111,6 +1125,13 @@ func botFieldNote(st *botsOverlayState, field botField, notes bool) string {
 }
 
 func botFieldRows(st *botsOverlayState, field botField, notes bool) int {
+	if field.kind == botFieldCalendar {
+		if st.form.picker == nil {
+			return 2 + 8
+		}
+		lines := strings.Split(strings.TrimSuffix(st.form.picker.calendarText(), "\n"), "\n")
+		return 2 + len(lines)
+	}
 	if botFieldNote(st, field, notes) != "" {
 		return 3
 	}
@@ -1195,10 +1216,6 @@ func botFieldPlaceholder(field botField) string {
 		return "claude"
 	case "cwd":
 		return "working directory"
-	case "schedTime":
-		return "09:30"
-	case "schedDate":
-		return "2006-01-02"
 	case "schedCustom":
 		return "e.g. 45m"
 	case "schedRaw":
@@ -1290,6 +1307,75 @@ func (m *OS) drawBotFormSheet(c *ckCanvas, l ckLook, g botViewGeom) {
 			}
 			if pal.Depth == chromekit.Depth16 {
 				spawnBrackets(c, l, fx, cy, fw, 1)
+			}
+		case botFieldCalendar:
+			if f.picker != nil {
+				lines := strings.Split(strings.TrimSuffix(f.picker.calendarText(), "\n"), "\n")
+				for i, line := range lines {
+					ly := cy + i
+					if ly < p.bodyY || ly >= p.bodyY+p.bodyH {
+						continue
+					}
+					if i == 0 {
+						arrowFg := pal.FgMute
+						var arrowAttrs uint8
+						if focused {
+							arrowFg, arrowAttrs = pal.AccentBright, ckBold
+						}
+						lo := strings.Index(line, "<")
+						hi := strings.Index(line, ">")
+						if lo >= 0 && hi > lo {
+							x := fx
+							if lo > 0 {
+								x = c.text(x, ly, fx+fw, ckSeg{t: line[:lo], fg: pal.FgDim})
+							}
+							sx := x
+							x = c.text(x, ly, fx+fw, ckSeg{t: line[lo : lo+1], fg: arrowFg, attrs: arrowAttrs})
+							hit(sx, ly, x, ly+1, "calprev")
+							x = c.text(x, ly, fx+fw, ckSeg{t: line[lo+1 : hi], fg: pal.FgDim})
+							sx = x
+							x = c.text(x, ly, fx+fw, ckSeg{t: line[hi : hi+1], fg: arrowFg, attrs: arrowAttrs})
+							hit(sx, ly, x, ly+1, "calnext")
+							if hi+1 < len(line) {
+								c.text(x, ly, fx+fw, ckSeg{t: line[hi+1:], fg: pal.FgDim})
+							}
+							continue
+						}
+					}
+					if lo := strings.Index(line, "["); lo >= 0 {
+						if rel := strings.Index(line[lo:], "]"); rel >= 0 {
+							hi := lo + rel
+							x := fx
+							if lo > 0 {
+								x = c.text(x, ly, fx+fw, ckSeg{t: line[:lo], fg: pal.FgDim})
+							}
+							x = c.text(x, ly, fx+fw, ckSeg{t: line[lo : hi+1], fg: pal.AccentBright, attrs: ckBold})
+							if hi+1 < len(line) {
+								c.text(x, ly, fx+fw, ckSeg{t: line[hi+1:], fg: pal.FgDim})
+							}
+							continue
+						}
+					}
+					c.text(fx, ly, fx+fw, ckSeg{t: line, fg: pal.FgDim})
+				}
+			}
+		case botFieldTime:
+			if f.picker != nil {
+				txt := f.picker.timeText()
+				hourFg, minFg, colonFg := pal.Fg, pal.Fg, pal.Fg
+				var hourAttrs, minAttrs uint8
+				if focused {
+					hourFg, minFg, colonFg = pal.FgMute, pal.FgMute, pal.FgMute
+					if f.picker.timePart == 0 {
+						hourFg, hourAttrs = pal.Fg, ckBold
+					} else {
+						minFg, minAttrs = pal.Fg, ckBold
+					}
+				}
+				c.text(fx, cy, fx+fw,
+					ckSeg{t: txt[:2], fg: hourFg, attrs: hourAttrs},
+					ckSeg{t: ":", fg: colonFg},
+					ckSeg{t: txt[3:], fg: minFg, attrs: minAttrs})
 			}
 		case botFieldWeekdays:
 			if f.picker != nil {

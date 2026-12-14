@@ -72,6 +72,8 @@ const (
 	botFieldText botFieldKind = iota
 	botFieldEnum
 	botFieldWeekdays
+	botFieldCalendar
+	botFieldTime
 )
 
 type botField struct {
@@ -623,13 +625,15 @@ func (m *OS) rebuildBotFormFields() {
 		case scheduleCron:
 			fields = append(fields,
 				botField{label: "Days", key: "schedDays", kind: botFieldWeekdays},
-				botField{label: "Time", key: "schedTime", kind: botFieldText, line: &p.timeLine},
-				botField{label: "Cron", key: "schedRaw", kind: botFieldText, line: &p.raw},
+				botField{label: "Time", key: "schedTime", kind: botFieldTime},
 			)
+			if p.rawCustom {
+				fields = append(fields, botField{label: "Cron", key: "schedRaw", kind: botFieldText, line: &p.raw})
+			}
 		case scheduleOnce:
 			fields = append(fields,
-				botField{label: "Date", key: "schedDate", kind: botFieldText, line: &p.dateLine},
-				botField{label: "Time", key: "schedTime", kind: botFieldText, line: &p.timeLine},
+				botField{label: "Date", key: "schedDate", kind: botFieldCalendar},
+				botField{label: "Time", key: "schedTime", kind: botFieldTime},
 			)
 		}
 	}
@@ -668,6 +672,23 @@ func (m *OS) botFormKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	field := &f.fields[f.cursor]
+	if key != "tab" && f.picker != nil {
+		wasRaw := f.picker.rawCustom
+		handled := false
+		if field.kind == botFieldCalendar {
+			handled = f.picker.calendarKey(key)
+		} else if field.kind == botFieldTime {
+			handled = f.picker.timeStepperKey(key)
+		}
+		if handled {
+			if wasRaw && !f.picker.rawCustom {
+				idx := f.cursor
+				m.rebuildBotFormFields()
+				f.cursor = min(idx, max(len(f.fields)-1, 0))
+			}
+			return nil
+		}
+	}
 	switch key {
 	case "tab":
 		f.cursor = (f.cursor + 1) % len(f.fields)
@@ -691,7 +712,13 @@ func (m *OS) botFormKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		if field.kind == botFieldWeekdays {
 			if f.picker != nil {
+				wasRaw := f.picker.rawCustom
 				f.picker.wdToggle()
+				if wasRaw && !f.picker.rawCustom {
+					idx := f.cursor
+					m.rebuildBotFormFields()
+					f.cursor = min(idx, max(len(f.fields)-1, 0))
+				}
 			}
 			return nil
 		}
@@ -720,7 +747,13 @@ func (m *OS) botFormKey(msg tea.KeyPressMsg) tea.Cmd {
 			case "l", "right":
 				f.picker.wdMove(1)
 			case " ", "space":
+				wasRaw := f.picker.rawCustom
 				f.picker.wdToggle()
+				if wasRaw && !f.picker.rawCustom {
+					idx := f.cursor
+					m.rebuildBotFormFields()
+					f.cursor = min(idx, max(len(f.fields)-1, 0))
+				}
 			}
 		}
 	case botFieldText:
@@ -750,6 +783,7 @@ func (m *OS) botFormEnumChanged(field *botField) {
 	case "schedule":
 		if f.picker != nil {
 			f.picker.setMode(field.choice)
+			f.pickerOK = true
 		}
 		m.rebuildBotFormFields()
 	case "schedEvery":
@@ -871,6 +905,16 @@ func botFieldValue(field botField, f *botForm) string {
 			return ""
 		}
 		return f.picker.weekdaySummary()
+	case botFieldCalendar:
+		if f.picker == nil {
+			return ""
+		}
+		return f.picker.dateText()
+	case botFieldTime:
+		if f.picker == nil {
+			return ""
+		}
+		return f.picker.timeText()
 	default:
 		if field.line != nil {
 			return field.line.String()
