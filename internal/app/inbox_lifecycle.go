@@ -447,7 +447,7 @@ func (m *OS) inboxSnoozedRows(rows []inboxRow) []inboxRow {
 	var items []inboxRow
 	for i := range life.Snoozed {
 		it := &life.Snoozed[i]
-		if inboxFilterAdmits(m.Inbox.Filter, it.Kind) && m.inboxItemSelected(*it) {
+		if inboxFilterAdmits(m.Inbox.Filter, *it) && m.inboxItemSelected(*it) {
 			items = append(items, inboxRow{item: it})
 		}
 	}

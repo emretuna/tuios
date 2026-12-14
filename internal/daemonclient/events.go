@@ -167,6 +167,13 @@ const (
 	// once. It is for the person's client (guios), which gets no attach
 	// pushes: it reaches only a subscriber outside every pane and not over a
 	// link, and only one that names it in types.
-	EventPluginUI   = "plugin-ui"
+	EventPluginUI = "plugin-ui"
+	// EventBotRun: a bot run started or finished. BotID, BotRunID and
+	// BotStatus (running, done, errored, stopped, timeout or paused) say
+	// which run. Body carries its summary or error.
+	EventBotRun = "bot-run"
+	// EventBotChanged: a bot definition changed. BotID names it and
+	// BotStatus is created, updated, deleted, enabled or disabled.
+	EventBotChanged = "bot-changed"
 	EventSubscribed = "subscribed" // subscribe ack result type
 )

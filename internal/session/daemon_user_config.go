@@ -82,6 +82,9 @@ func DaemonConfigFromUser(uc *config.UserConfig) *DaemonConfig {
 	cfg.OpenedCopyKeep = uc.Files.OpenCopyKeep()
 	cfg.Checkpoints = uc.Agents.Checkpoints
 	cfg.AgentPresets = uc.Agents.Presets
+	cfg.BotsEnabled = uc.Bots.On()
+	cfg.BotsMaxConcurrent = uc.Bots.ResolvedMaxConcurrent()
+	cfg.BotsQuietHours = uc.Bots.QuietHours
 	cfg.AgentMaxDepth = uc.Agents.MaxDepth
 	cfg.ReplyMarkers = uc.Agents.ReplyMarkersOn()
 	cfg.Plugins = uc.Plugins

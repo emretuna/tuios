@@ -30,6 +30,7 @@ tells more about the options that need it.
 | [`[hosts]`](#the-hosts-table) | Other machines this daemon links to, and what each may do here |
 | [`[tailscale]`](#the-tailscale-table) | Which tailnet machines `tuios hosts add` offers |
 | [`[agents]`](#the-agents-table) | The switch for agent features, approvals from the Inbox, risk rules, what a pane may do, the away recap, the queue and checkpoints |
+| [`[bots]`](#the-bots-table) | The bot scheduler: whether it runs, how many runs at once, and global quiet hours |
 | [`[notify]`](#the-notify-table) | Push notifications to your phone for Inbox items |
 | [`[hooks]`](#hooks-the-hooks-table) | Shell commands run on events |
 | [`[motion]`](#the-motion-table) | Each animation on its own |
@@ -5996,6 +5997,21 @@ These options are in the [option reference](config-options.md): [`agents.approva
 After turning on `approvals.enabled`, run `tuios integration install` for that harness again, so its hook is the version that waits. The grants are `read`, `write`, `fan`, `respond`, `files` and `admin`. See [What a pane may do](AGENT_STATE.md#what-a-pane-may-do).
 
 A change to `[agents.permissions]` that gives panes less applies at once. A change that gives more, such as `strict` to `open`, waits. Run `tuios config apply` from a terminal outside TUIOS, or restart the daemon. See [Changes that wait](https://tuios.dev/docs/agents#changes-that-wait).
+
+## The `[bots]` table
+
+`[bots]` sets daemon-wide bot scheduler limits. Like `[agents]`, it is outside `list-options`, and `tuios set-config` cannot change it. A change applies on `tuios config apply` or a daemon restart. See [BOTS.md](BOTS.md) for bot definitions.
+
+```toml
+[bots]
+enabled = true
+max_concurrent = 3
+quiet_hours = "22:00-07:00"
+```
+
+`enabled` is `true` by default. `max_concurrent` is `3` by default; 0 or less uses the default. `quiet_hours` is empty by default; when set as `HH:MM-HH:MM` in local time, scheduled and event bot runs are skipped inside it, and manual runs are not.
+
+These options are in the [option reference](config-options.md): [`bots.enabled`](config-options.md#bots.enabled), [`bots.max_concurrent`](config-options.md#bots.max_concurrent), [`bots.quiet_hours`](config-options.md#bots.quiet_hours).
 
 ## The `[notify]` table
 

@@ -652,6 +652,14 @@ The description of a table names its keys.
 | <a id="agents.checkpoints.max_untracked_mb"></a>`agents.checkpoints.max_untracked_mb` | int | `50` | Leave an untracked file larger than this many megabytes out of a checkpoint. A negative value sets no limit. |
 | <a id="agents.presets.NAME"></a>`agents.presets.NAME` | table | none | A way to start one kind of agent: tuios start-agent --preset NAME. It names the agent and any of cwd, args, add_dirs, grants, model, effort, permission_mode, env, after_ready and ready_timeout. |
 
+### bots
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| <a id="bots.enabled"></a>`bots.enabled` | bool | `true` | Run the bot scheduler. false turns off scheduled and event bot runs; manual runs still need bots enabled. |
+| <a id="bots.max_concurrent"></a>`bots.max_concurrent` | int | `3` | The most bot runs in flight across all bots. 0 or less uses the default. |
+| <a id="bots.quiet_hours"></a>`bots.quiet_hours` | string | empty | Global quiet hours as HH:MM-HH:MM in local time, such as 22:00-07:00. Empty turns it off. Scheduled and event runs are skipped inside it; manual runs are not. |
+
 ### notify
 
 | Key | Type | Default | Description |

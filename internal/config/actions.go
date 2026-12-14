@@ -641,6 +641,7 @@ var actionTable = [...]ActionSpec{
 	{Name: "add_machine", Desc: "Add a machine"},
 	{Name: "ports_picker", Desc: "Show the port forwards: open, stop or add one"},
 	{Name: "open_mailbox", Desc: "Open the agents' mailbox"},
+	{Name: "open_bots", Desc: "Open the Bots manager"},
 	{Name: "dispatch_pause", Desc: "Pause all task dispatch"},
 	{Name: "dispatch_resume", Desc: "Start task dispatch again"},
 	{Name: "release_notes", Desc: "Show the release notes"},

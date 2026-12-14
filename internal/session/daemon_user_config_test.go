@@ -78,6 +78,25 @@ func TestHostsAndHooksReachTheDaemon(t *testing.T) {
 	}
 }
 
+func TestBotsKeysReachTheDaemon(t *testing.T) {
+	uc := config.DefaultConfig()
+	if !uc.Bots.On() {
+		t.Fatal("default [bots] should be on")
+	}
+	got := DaemonConfigFromUser(uc)
+	if !got.BotsEnabled || got.BotsMaxConcurrent != config.DefaultBotsMaxConcurrent || got.BotsQuietHours != "" {
+		t.Fatalf("defaults reached daemon as enabled=%v max=%d quiet=%q", got.BotsEnabled, got.BotsMaxConcurrent, got.BotsQuietHours)
+	}
+	off := false
+	uc.Bots.Enabled = &off
+	uc.Bots.MaxConcurrent = 7
+	uc.Bots.QuietHours = "22:00-07:00"
+	got = DaemonConfigFromUser(uc)
+	if got.BotsEnabled || got.BotsMaxConcurrent != 7 || got.BotsQuietHours != "22:00-07:00" {
+		t.Fatalf("set [bots] reached daemon as enabled=%v max=%d quiet=%q", got.BotsEnabled, got.BotsMaxConcurrent, got.BotsQuietHours)
+	}
+}
+
 // TestDaemonConfigFromNilAsksForNothing: no file, no settings, and the
 // daemon's own defaults and TUIOS_* environment stand. The one exception is
 // the approval table, whose defaults include the shipped risk rules: a daemon

@@ -61,6 +61,13 @@ const (
 	// view's Settled shelf. The daemon fires it, so it runs with nobody
 	// attached. It does not fire when the agent comes back.
 	AfterSettle Event = "after-settle"
+	// AfterBotRunStarted, AfterBotRunFinished, AfterBotRunFailed and
+	// AfterBotPaused fire for bot runs. The daemon fires them; see
+	// TUIOS_BOT_ID and friends in Context.
+	AfterBotRunStarted  Event = "bot-run-started"
+	AfterBotRunFinished Event = "bot-run-finished"
+	AfterBotRunFailed   Event = "bot-run-failed"
+	AfterBotPaused      Event = "bot-paused"
 )
 
 // AllEvents returns all valid hook event names.
@@ -71,6 +78,7 @@ func AllEvents() []Event {
 		AfterLayoutChange, AfterResize, AfterAgentState,
 		AfterCommandFinished, AfterThemeChange, AfterNewWorktree,
 		AfterSettle,
+		AfterBotRunStarted, AfterBotRunFinished, AfterBotRunFailed, AfterBotPaused,
 	}
 }
 
@@ -134,6 +142,14 @@ type Context struct {
 	// SettleReason says what settled the agent on an after-settle: person
 	// for the D key or mark-attention settle. Empty for every other event.
 	SettleReason string
+	// BotID, BotRunID, BotOutcome and BotRepo describe a bot run for the
+	// bot hook events: the bot, the run, what happened (running, done,
+	// errored, stopped, timeout) and the run's worktree or working
+	// directory. Empty for every other event.
+	BotID      string
+	BotRunID   string
+	BotOutcome string
+	BotRepo    string
 	// Dir is the working directory the command starts in. Empty runs it in
 	// the process's own, which is what every event but after-new-worktree has.
 	Dir string
@@ -469,6 +485,10 @@ func (m *Manager) executeHook(cmdStr string, ctx Context, timeout time.Duration)
 		fmt.Sprintf("TUIOS_WORKTREE_REPO_ROOT=%s", ctx.WorktreeRepoRoot),
 		fmt.Sprintf("TUIOS_WORKTREE_CREATED_BRANCH=%s", ctx.WorktreeCreatedBranch),
 		fmt.Sprintf("TUIOS_SETTLE_REASON=%s", ctx.SettleReason),
+		fmt.Sprintf("TUIOS_BOT_ID=%s", ctx.BotID),
+		fmt.Sprintf("TUIOS_BOT_RUN_ID=%s", ctx.BotRunID),
+		fmt.Sprintf("TUIOS_BOT_OUTCOME=%s", ctx.BotOutcome),
+		fmt.Sprintf("TUIOS_BOT_REPO=%s", ctx.BotRepo),
 	)
 
 	cmd.Stdout = nil

@@ -3077,6 +3077,7 @@ func buildVerbRegistry() map[string]verbEntry {
 	maps.Copy(table, findVerbs())
 	maps.Copy(table, recordVerbs())
 	maps.Copy(table, pipeVerbs())
+	maps.Copy(table, botVerbs())
 	return table
 }
 

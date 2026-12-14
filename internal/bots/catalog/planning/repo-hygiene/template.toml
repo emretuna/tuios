@@ -1,0 +1,31 @@
+id = "repo-hygiene"
+category = "planning"
+name = "Repo Hygiene"
+description = "Audits stale branches, merged worktrees, and TODO/FIXME drift without destructive edits"
+default_runtime_mode = "tui"
+default_agent = "claude"
+default_isolation = "shared"
+default_grants = ["read"]
+default_trigger = "cron:0 18 * * 5"
+default_task = "Audit stale git branches older than {{.stale_days}} days, merged worktrees via `tuios worktree ls`,{{if eq .check_todos \"true\"}} and new TODO/FIXME markers,{{end}} then report cleanup recommendations to human."
+
+[[arg]]
+name = "stale_days"
+label = "Stale branch age (days)"
+type = "string"
+default = "14"
+description = "Flag branches inactive for more than this many days"
+
+[[arg]]
+name = "check_todos"
+label = "Audit TODO/FIXME"
+type = "bool"
+default = "true"
+description = "Include a summary of recently added TODO/FIXME comments"
+
+[[arg]]
+name = "schedule"
+label = "Schedule"
+type = "schedule"
+default = "cron:0 18 * * 5"
+description = "When to run the hygiene audit"

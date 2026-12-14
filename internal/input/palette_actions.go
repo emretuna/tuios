@@ -86,6 +86,10 @@ func (d *ActionDispatcher) registerPaletteHandlers() {
 	d.Register("open_mailbox", func(_ tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
 		return o, o.OpenAgentMail()
 	})
+	d.Register("open_bots", func(_ tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
+		o.OpenBots()
+		return o, nil
+	})
 	d.Register("dispatch_pause", func(_ tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
 		return o, o.DispatchSet("pause")
 	})

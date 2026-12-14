@@ -902,6 +902,13 @@ func inboxWho(it session.AttentionItem) string {
 	return "an agent"
 }
 
+func inboxWhoBadged(it session.AttentionItem) string {
+	if it.BotID != "" {
+		return "[bot:" + it.BotID + "] " + inboxWho(it)
+	}
+	return inboxWho(it)
+}
+
 func (m *OS) inboxWhere(it session.AttentionItem) string {
 	if it.Kind == session.AttentionOutbox {
 		return "for " + printableTitle(it.ForHost)
@@ -1037,8 +1044,11 @@ func inboxGroupKey(kind string) string {
 	return kind
 }
 
-func inboxFilterAdmits(filter, kind string) bool {
-	return filter == "" || filter == kind || filter == inboxGroupKey(kind)
+func inboxFilterAdmits(filter string, it session.AttentionItem) bool {
+	if strings.HasPrefix(filter, "bot:") {
+		return it.BotID == strings.TrimPrefix(filter, "bot:")
+	}
+	return filter == "" || filter == it.Kind || filter == inboxGroupKey(it.Kind)
 }
 
 func (m *OS) inboxRows() []inboxRow {
@@ -1052,7 +1062,7 @@ func (m *OS) inboxRows() []inboxRow {
 		}
 		var items []inboxRow
 		for k := i; k < j; k++ {
-			if inboxFilterAdmits(st.Filter, st.Items[k].Kind) && m.inboxItemSelected(st.Items[k]) {
+			if inboxFilterAdmits(st.Filter, st.Items[k]) && m.inboxItemSelected(st.Items[k]) {
 				items = append(items, inboxRow{item: &st.Items[k]})
 			}
 		}

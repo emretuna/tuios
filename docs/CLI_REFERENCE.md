@@ -1082,6 +1082,69 @@ tuios worktree pull build:api-feat-retry --detach
 tuios worktree rm build:api-feat-retry --stash
 ```
 
+### `tuios bot`
+
+A bot is a stored agent definition with triggers that start it. Bots live in
+`<configDir>/bots/<id>/` as `bot.toml`, `SOUL.md` and `MEMORY.md`; run records
+and scheduler state live in the XDG state folder. See [BOTS.md](BOTS.md).
+
+**Usage:**
+```bash
+tuios bot templates [--category <category>] [--json]
+tuios bot new <id> [--template <id>] [--runtime <mode>] [--agent <cli>] [--preset <name>] [--model <model>] [--effort <effort>] [--permission-mode <mode>] [--cwd <dir>] [--session <session>] [--isolation <mode>] [--base-branch <branch>] [--schedule <spec> | --cron <expr> | --every <duration> | --at <timestamp>] [--timeout <duration>] [--grant <grant>] [--arg <key=value>] [--disabled] [--json]
+tuios bot ls [--json]
+tuios bot info <id> [--json]
+tuios bot run <id> [--prompt <text>] [--cwd <dir>] [--wait] [--wait-timeout <duration>] [--json]
+tuios bot stop <id> [--run <run-id>] [--json]
+tuios bot enable <id> [--json]
+tuios bot disable <id> [--json]
+tuios bot edit <id> [--soul] [--memory]
+tuios bot logs <id> [--limit <n>] [--json]
+tuios bot rm <id> [--yes] [--json]
+```
+
+`bot templates` prints one line per template (`id · category · name`) plus its
+arg names.
+
+`bot new` creates a bot from a template or from flags; at most one of
+`--schedule`, `--cron`, `--every` and `--at` may be given, and `--cron`,
+`--every` and `--at` are sugar for `cron:<expr>`, `every:<duration>` and
+`once:<timestamp>`. `--grant` and `--arg` repeat. A manual run (`bot run`)
+fires even when the bot is disabled, auto-paused or in quiet hours.
+`bot run --wait` polls until the run finishes or `--wait-timeout` ends.
+`bot edit` is daemon-free: it opens `bot.toml` (or `SOUL.md`/`MEMORY.md`
+with `--soul`/`--memory`) in your editor. `bot rm` asks first unless `--yes`.
+
+- `--category` — Only templates in this category (`bot templates`).
+- `--template` — Built-in template id (`bot new`).
+- `--runtime` — Runtime mode: `tui`, `acp` or `codex` (default: tui).
+- `--agent` — Harness or program to start.
+- `--preset` — Named `[agents.presets]` entry.
+- `--model` — Model to ask the harness for.
+- `--effort` — Reasoning effort to ask the harness for.
+- `--permission-mode` — Permission mode to start the harness in.
+- `--cwd` — Folder the bot's agent starts in.
+- `--session` — Session the bot's pane opens in.
+- `--isolation` — `shared` or `worktree`.
+- `--base-branch` — Branch a worktree run branches from.
+- `--schedule` — `manual`, `every:<duration>`, `cron:<expr>` or `once:<timestamp>`.
+- `--cron` — Cron expression, sugar for a `cron:` schedule.
+- `--every` — Interval duration, sugar for an `every:` schedule.
+- `--at` — One-shot timestamp, sugar for a `once:` schedule.
+- `--timeout` — How long one run may take, as a Go duration.
+- `--grant` — Grant for the bot's pane; repeatable. `respond` and `admin` are refused.
+- `--arg` — Template argument `key=value`; repeatable.
+- `--disabled` — Create the bot disabled.
+- `--prompt` — Replace the bot's task for this run (`bot run` only).
+- `--wait` — Wait until the run finishes (`bot run` only).
+- `--wait-timeout` — How long `--wait` waits (default: 5m).
+- `--run` — The run id to stop (`bot stop` only).
+- `--soul` — Edit `SOUL.md` instead of `bot.toml` (`bot edit` only).
+- `--memory` — Edit `MEMORY.md` instead of `bot.toml` (`bot edit` only).
+- `--limit` — The most runs to show (default: 20).
+- `--yes` — Delete without asking (`bot rm` only).
+- `--json` — Print the verb result as JSON instead of text.
+
 ### `tuios fan`
 
 Fan a prompt out across several agents, each in its own worktree.

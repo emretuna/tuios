@@ -1,0 +1,32 @@
+id = "release-notes"
+category = "releases"
+name = "Release Notes"
+description = "Compiles grouped release notes from git history and PRs since the last tag"
+default_runtime_mode = "tui"
+default_agent = "claude"
+default_isolation = "shared"
+default_grants = ["read"]
+default_trigger = "manual"
+default_task = "Draft {{.audience}} release notes since {{if .base_ref}}{{.base_ref}}{{else}}the latest tag matching {{.tag_pattern}}{{end}}. Group by Features, Fixes, Performance, and Breaking Changes, and send the draft to human."
+
+[[arg]]
+name = "tag_pattern"
+label = "Tag glob"
+type = "string"
+default = "v*"
+description = "Tag pattern used to locate the previous release when base_ref is empty"
+
+[[arg]]
+name = "base_ref"
+label = "Base ref (optional)"
+type = "string"
+default = ""
+description = "Explicit git tag or commit to compare from"
+
+[[arg]]
+name = "audience"
+label = "Audience"
+type = "enum"
+default = "users"
+options = ["users", "developers", "internal"]
+description = "Tone and level of technical detail for the changelog"

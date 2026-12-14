@@ -527,6 +527,7 @@ var actionsWithNoDefaultBinding = map[string]string{
 	"toggle_focus_follows_mouse": "palette row, user binding",
 	"add_machine":                "palette row, user binding",
 	"open_mailbox":               "palette row, user binding",
+	"open_bots":                  "palette row, user binding",
 	"new_agent":                  "palette row, Rex's Start an Agent, user binding",
 	"dispatch_pause":             "palette row, user binding",
 	"release_notes":              "palette row, user binding",

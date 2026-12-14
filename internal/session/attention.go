@@ -258,6 +258,10 @@ type AttentionItem struct {
 	WithParentUntil int64 `json:"with_parent_until,omitempty"`
 	// Rex names the Rex block of a rex_run item.
 	Rex *RexRunRef `json:"rex,omitempty"`
+	// BotID and BotRunID name the bot and run whose pane this item is
+	// about, when a bot run's agent raised it. Empty for every other item.
+	BotID    string `json:"bot_id,omitempty"`
+	BotRunID string `json:"bot_run_id,omitempty"`
 
 	remoteSeq uint64
 }
@@ -308,6 +312,8 @@ type attentionStore struct {
 	parentHold  time.Duration
 
 	risk atomic.Pointer[riskSet]
+
+	botOf func(window string) (botID, runID string)
 }
 
 func newAttentionStore(publish func(streamEvent), currentSeq func() uint64) *attentionStore {
@@ -398,11 +404,17 @@ func attentionEvent(action string, it AttentionItem) streamEvent {
 }
 
 func (a *attentionStore) upsertLocked(next AttentionItem) {
+	if next.BotID == "" && next.Window != "" && a.botOf != nil {
+		next.BotID, next.BotRunID = a.botOf(next.Window)
+	}
 	key := attentionItemKey(&next)
 	if id, ok := a.byKey[key]; ok {
 		cur := a.items[id]
 		next.ID, next.Since = cur.ID, cur.Since
 		next.Seq = cur.Seq
+		if next.BotID == "" {
+			next.BotID, next.BotRunID = cur.BotID, cur.BotRunID
+		}
 		if cur.RequestID != "" && next.RequestID == "" {
 			if next.Kind == AttentionApproval {
 				if h := a.holds[cur.RequestID]; h != nil {
@@ -461,7 +473,8 @@ func attentionSame(a, b AttentionItem) bool {
 		a.HeldEdit == b.HeldEdit && a.EditLines == b.EditLines &&
 		samePaneRef(a.Parent, b.Parent) && samePaneRef(a.Root, b.Root) &&
 		a.WithParentUntil == b.WithParentUntil && a.AgentSessionID == b.AgentSessionID &&
-		(a.Rex == nil) == (b.Rex == nil) && (a.Rex == nil || *a.Rex == *b.Rex)
+		(a.Rex == nil) == (b.Rex == nil) && (a.Rex == nil || *a.Rex == *b.Rex) &&
+		a.BotID == b.BotID && a.BotRunID == b.BotRunID
 }
 
 func (a *attentionStore) closeLocked(id, reason string) bool {

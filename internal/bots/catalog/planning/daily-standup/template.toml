@@ -1,0 +1,31 @@
+id = "daily-standup"
+category = "planning"
+name = "Daily Standup"
+description = "Summarizes recent commits, open task cards, and active worktrees into a daily brief"
+default_runtime_mode = "tui"
+default_agent = "claude"
+default_isolation = "shared"
+default_grants = ["read"]
+default_trigger = "cron:0 9 * * 1-5"
+default_task = "Summarize git activity since {{.since}}{{if eq .include_tasks \"true\"}}, open task cards (`tuios task ls --all-sessions`), and active worktrees (`tuios worktree ls`){{end}}. Deliver a concise standup digest to human."
+
+[[arg]]
+name = "since"
+label = "Lookback window"
+type = "string"
+default = "24 hours ago"
+description = "Git log --since window (e.g. '24 hours ago', 'yesterday')"
+
+[[arg]]
+name = "include_tasks"
+label = "Include TUIOS tasks"
+type = "bool"
+default = "true"
+description = "Include open TUIOS task cards and worktree statuses"
+
+[[arg]]
+name = "schedule"
+label = "Schedule"
+type = "schedule"
+default = "cron:0 9 * * 1-5"
+description = "When to run the standup digest"

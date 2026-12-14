@@ -1,0 +1,618 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/Gaurav-Gosain/tuios/internal/bots"
+	"github.com/Gaurav-Gosain/tuios/internal/jsonx"
+	"github.com/Gaurav-Gosain/tuios/internal/textedit"
+)
+
+type botMode int
+
+const (
+	botModeList botMode = iota
+	botModeForm
+	botModeLogs
+)
+
+type botRow struct {
+	manifest   bots.BotManifest
+	dir        string
+	soulPath   string
+	memoryPath string
+	state      bots.BotState
+	running    int
+	nextRunAt  int64
+}
+
+type botsOverlayState struct {
+	rows          []botRow
+	templates     []bots.Template
+	cursor        int
+	mode          botMode
+	form          botForm
+	logs          []bots.RunRecord
+	logsFor       string
+	logsCursor    int
+	confirmDelete bool
+	err           string
+	picker        *schedulePicker
+}
+
+type botFieldKind int
+
+const (
+	botFieldText botFieldKind = iota
+	botFieldEnum
+	botFieldSchedule
+)
+
+type botField struct {
+	label   string
+	key     string
+	kind    botFieldKind
+	line    *textedit.Line
+	options []string
+	choice  int
+}
+
+type botForm struct {
+	fields       []botField
+	cursor       int
+	editingID    string
+	templateIx   int
+	argLines     map[string]*textedit.Line
+	idLine       textedit.Line
+	nameLine     textedit.Line
+	agentLine    textedit.Line
+	cwdLine      textedit.Line
+	schedule     bots.Trigger
+	scheduleOK   bool
+	scheduleText string
+}
+
+func (f *botForm) editing() bool { return f.editingID != "" }
+
+// OpenBots shows the Bots manager and fetches the bot list.
+func (m *OS) OpenBots() {
+	m.ShowBots = true
+	m.bots.mode = botModeList
+	m.bots.cursor = 0
+	m.bots.err = ""
+	m.bots.confirmDelete = false
+	m.bots.picker = nil
+	m.bots.form = botForm{}
+	m.fetchBots()
+	if len(m.bots.templates) == 0 {
+		m.fetchBotTemplates()
+	}
+}
+
+// CloseBots hides the Bots manager.
+func (m *OS) CloseBots() {
+	m.ShowBots = false
+	m.bots.form = botForm{}
+	m.bots.picker = nil
+	m.bots.confirmDelete = false
+	m.bots.err = ""
+}
+
+type botRowWire struct {
+	Manifest   bots.BotManifest `json:"manifest"`
+	Dir        string           `json:"dir"`
+	SoulPath   string           `json:"soul_path"`
+	MemoryPath string           `json:"memory_path"`
+	State      bots.BotState    `json:"state"`
+	Running    int              `json:"running"`
+	NextRunAt  int64            `json:"next_run_at"`
+}
+
+func (m *OS) botVerbCall(verb string, params map[string]any) ([]byte, error) {
+	return m.inboxCaller()(verb, params, 10*time.Second)
+}
+
+func (m *OS) fetchBots() {
+	raw, err := m.botVerbCall("list-bots", map[string]any{})
+	if err != nil {
+		m.bots.err = err.Error()
+		return
+	}
+	var res struct {
+		Bots []botRowWire `json:"bots"`
+	}
+	if err := jsonx.Unmarshal(raw, &res); err != nil {
+		m.bots.err = err.Error()
+		return
+	}
+	m.bots.rows = make([]botRow, 0, len(res.Bots))
+	for _, w := range res.Bots {
+		m.bots.rows = append(m.bots.rows, botRow{
+			manifest: w.Manifest, dir: w.Dir, soulPath: w.SoulPath, memoryPath: w.MemoryPath,
+			state: w.State, running: w.Running, nextRunAt: w.NextRunAt,
+		})
+	}
+	if m.bots.cursor >= len(m.bots.rows) {
+		m.bots.cursor = max(len(m.bots.rows)-1, 0)
+	}
+}
+
+func (m *OS) fetchBotTemplates() {
+	raw, err := m.botVerbCall("list-bot-templates", map[string]any{})
+	if err != nil {
+		m.bots.err = err.Error()
+		return
+	}
+	var res struct {
+		Templates []bots.Template `json:"templates"`
+	}
+	if err := jsonx.Unmarshal(raw, &res); err != nil {
+		m.bots.err = err.Error()
+		return
+	}
+	m.bots.templates = res.Templates
+}
+
+func (m *OS) selectedBot() (botRow, bool) {
+	if m.bots.cursor < 0 || m.bots.cursor >= len(m.bots.rows) {
+		return botRow{}, false
+	}
+	return m.bots.rows[m.bots.cursor], true
+}
+
+func botRowStatus(row botRow) string {
+	if row.state.AutoPaused {
+		return "paused"
+	}
+	if !row.manifest.Enabled {
+		return "disabled"
+	}
+	if row.running > 0 {
+		return fmt.Sprintf("running %d", row.running)
+	}
+	return "idle"
+}
+
+// BotsOverlayKey handles one key in the Bots overlay.
+func (m *OS) BotsOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
+	st := &m.bots
+	if st.picker != nil {
+		if st.picker.Key(msg) {
+			if !st.picker.cancelled {
+				if tr, err := st.picker.Result(); err == nil {
+					st.form.schedule = tr
+					st.form.scheduleOK = true
+				}
+			}
+			st.picker = nil
+		}
+		return nil
+	}
+	switch st.mode {
+	case botModeForm:
+		return m.botFormKey(msg)
+	case botModeLogs:
+		return m.botLogsKey(msg)
+	default:
+		return m.botListKey(msg)
+	}
+}
+
+func (m *OS) botListKey(msg tea.KeyPressMsg) tea.Cmd {
+	st := &m.bots
+	key := msg.String()
+	if st.confirmDelete {
+		switch key {
+		case "y":
+			row, ok := m.selectedBot()
+			st.confirmDelete = false
+			if ok {
+				if _, err := m.botVerbCall("delete-bot", map[string]any{"id": row.manifest.ID}); err != nil {
+					st.err = err.Error()
+				} else {
+					m.fetchBots()
+				}
+			}
+		case "n", "esc":
+			st.confirmDelete = false
+		}
+		return nil
+	}
+	switch key {
+	case "esc":
+		m.CloseBots()
+	case "j", "down":
+		if st.cursor < len(st.rows)-1 {
+			st.cursor++
+		}
+	case "k", "up":
+		if st.cursor > 0 {
+			st.cursor--
+		}
+	case "enter":
+		if row, ok := m.selectedBot(); ok {
+			m.openBotEditForm(row)
+		}
+	case "n":
+		m.openBotNewForm()
+	case "r":
+		if row, ok := m.selectedBot(); ok {
+			if _, err := m.botVerbCall("run-bot", map[string]any{"id": row.manifest.ID}); err != nil {
+				st.err = err.Error()
+			} else {
+				st.err = ""
+				m.fetchBots()
+			}
+		}
+	case "e":
+		if row, ok := m.selectedBot(); ok {
+			verb := "enable-bot"
+			if row.manifest.Enabled {
+				verb = "disable-bot"
+			}
+			if _, err := m.botVerbCall(verb, map[string]any{"id": row.manifest.ID}); err != nil {
+				st.err = err.Error()
+			} else {
+				m.fetchBots()
+			}
+		}
+	case "l":
+		if row, ok := m.selectedBot(); ok {
+			m.fetchBotLogs(row.manifest.ID)
+		}
+	case "d":
+		if _, ok := m.selectedBot(); ok {
+			st.confirmDelete = true
+		}
+	case "s":
+		if row, ok := m.selectedBot(); ok {
+			return m.openInEditor(row.soulPath, 0)
+		}
+	case "m":
+		if row, ok := m.selectedBot(); ok {
+			return m.openInEditor(row.memoryPath, 0)
+		}
+	}
+	return nil
+}
+
+func (m *OS) fetchBotLogs(botID string) {
+	raw, err := m.botVerbCall("list-bot-runs", map[string]any{"id": botID, "limit": 50})
+	st := &m.bots
+	if err != nil {
+		st.err = err.Error()
+		return
+	}
+	var res struct {
+		Runs []bots.RunRecord `json:"runs"`
+	}
+	if err := jsonx.Unmarshal(raw, &res); err != nil {
+		st.err = err.Error()
+		return
+	}
+	st.logs = res.Runs
+	st.logsFor = botID
+	st.logsCursor = 0
+	st.mode = botModeLogs
+}
+
+func (m *OS) botLogsKey(msg tea.KeyPressMsg) tea.Cmd {
+	st := &m.bots
+	switch msg.String() {
+	case "esc":
+		st.mode = botModeList
+	case "j", "down":
+		if st.logsCursor < len(st.logs)-1 {
+			st.logsCursor++
+		}
+	case "k", "up":
+		if st.logsCursor > 0 {
+			st.logsCursor--
+		}
+	case "enter":
+		if st.logsCursor >= 0 && st.logsCursor < len(st.logs) {
+			win := st.logs[st.logsCursor].WindowID
+			if win != "" {
+				m.CloseBots()
+				_ = m.FocusWindowByID(win)
+			}
+		}
+	}
+	return nil
+}
+
+func (m *OS) openBotNewForm() {
+	st := &m.bots
+	st.form = botForm{argLines: map[string]*textedit.Line{}, schedule: bots.Trigger{Kind: bots.TriggerManual}, scheduleOK: true}
+	st.form.templateIx = 0
+	st.mode = botModeForm
+	st.err = ""
+	m.rebuildBotFormFields()
+}
+
+func (m *OS) openBotEditForm(row botRow) {
+	st := &m.bots
+	f := &st.form
+	*f = botForm{argLines: map[string]*textedit.Line{}, editingID: row.manifest.ID}
+	f.nameLine.Set(row.manifest.Name)
+	f.agentLine.Set(row.manifest.Agent)
+	f.cwdLine.Set(row.manifest.Cwd)
+	man := row.manifest
+	if len(man.Triggers) == 1 && man.Triggers[0].Kind != bots.TriggerEvent {
+		f.schedule = man.Triggers[0]
+		f.scheduleOK = true
+	} else {
+		f.scheduleText = bots.FormatTriggers(man.Triggers)
+	}
+	st.mode = botModeForm
+	st.err = ""
+	m.rebuildBotFormFields()
+	for i := range f.fields {
+		switch f.fields[i].key {
+		case "runtime":
+			f.fields[i].choice = indexOf(f.fields[i].options, man.RuntimeMode)
+		case "isolation":
+			f.fields[i].choice = indexOf(f.fields[i].options, orDefault(man.Isolation, bots.IsolationShared))
+		}
+	}
+}
+
+func indexOf(list []string, s string) int {
+	for i, v := range list {
+		if v == s {
+			return i
+		}
+	}
+	return 0
+}
+
+func orDefault(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}
+
+func (m *OS) rebuildBotFormFields() {
+	f := &m.bots.form
+	fields := []botField{}
+	if !f.editing() {
+		opts := []string{"Blank"}
+		for _, tpl := range m.bots.templates {
+			opts = append(opts, tpl.ID)
+		}
+		fields = append(fields, botField{label: "Template", key: "template", kind: botFieldEnum, options: opts, choice: f.templateIx})
+		if f.templateIx > 0 && f.templateIx-1 < len(m.bots.templates) {
+			tpl := m.bots.templates[f.templateIx-1]
+			for _, arg := range tpl.Args {
+				line, ok := f.argLines[arg.Name]
+				if !ok {
+					line = &textedit.Line{}
+					if arg.Default != "" {
+						line.Set(arg.Default)
+					}
+					f.argLines[arg.Name] = line
+				}
+				fields = append(fields, botField{label: "Arg " + arg.Name, key: "arg:" + arg.Name, kind: botFieldText, line: line})
+			}
+		}
+		fields = append(fields, botField{label: "ID", key: "id", kind: botFieldText, line: &f.idLine})
+	}
+	fields = append(fields,
+		botField{label: "Name", key: "name", kind: botFieldText, line: &f.nameLine},
+		botField{label: "Runtime", key: "runtime", kind: botFieldEnum, options: bots.RuntimeModes, choice: 0},
+		botField{label: "Agent", key: "agent", kind: botFieldText, line: &f.agentLine},
+		botField{label: "Isolation", key: "isolation", kind: botFieldEnum, options: bots.IsolationModes, choice: 0},
+		botField{label: "Cwd", key: "cwd", kind: botFieldText, line: &f.cwdLine},
+		botField{label: "Schedule", key: "schedule", kind: botFieldSchedule},
+	)
+	old := map[string]int{}
+	for _, of := range f.fields {
+		old[of.key] = of.choice
+	}
+	for i := range fields {
+		if c, ok := old[fields[i].key]; ok && fields[i].kind == botFieldEnum {
+			fields[i].choice = c
+		}
+	}
+	f.fields = fields
+	if f.cursor >= len(fields) {
+		f.cursor = max(len(fields)-1, 0)
+	}
+}
+
+func (m *OS) botFormKey(msg tea.KeyPressMsg) tea.Cmd {
+	st := &m.bots
+	f := &st.form
+	key := msg.String()
+	switch key {
+	case "esc":
+		st.mode = botModeList
+		st.err = ""
+		return nil
+	case "ctrl+s":
+		m.submitBotForm()
+		return nil
+	}
+	if len(f.fields) == 0 {
+		return nil
+	}
+	field := &f.fields[f.cursor]
+	switch key {
+	case "tab":
+		f.cursor = (f.cursor + 1) % len(f.fields)
+		return nil
+	case "down":
+		f.cursor = min(f.cursor+1, len(f.fields)-1)
+		return nil
+	case "up":
+		f.cursor = max(f.cursor-1, 0)
+		return nil
+	case "j":
+		if field.kind != botFieldText {
+			f.cursor = min(f.cursor+1, len(f.fields)-1)
+			return nil
+		}
+	case "k":
+		if field.kind != botFieldText {
+			f.cursor = max(f.cursor-1, 0)
+			return nil
+		}
+	case "enter":
+		if field.kind == botFieldSchedule {
+			if f.scheduleOK {
+				tr := f.schedule
+				st.picker = newSchedulePicker(&tr, time.Now())
+			}
+			return nil
+		}
+		if f.cursor == len(f.fields)-1 {
+			m.submitBotForm()
+			return nil
+		}
+		f.cursor++
+		return nil
+	}
+	switch field.kind {
+	case botFieldEnum:
+		switch key {
+		case "h", "left":
+			field.choice = (field.choice + len(field.options) - 1) % len(field.options)
+			m.botFormEnumChanged(field)
+		case "l", "right", " ", "space":
+			field.choice = (field.choice + 1) % len(field.options)
+			m.botFormEnumChanged(field)
+		}
+	case botFieldText:
+		if field.line != nil {
+			field.line.Edit(key, msg.Text, textedit.LineOpts{})
+		}
+	}
+	return nil
+}
+
+func (m *OS) botFormEnumChanged(field *botField) {
+	f := &m.bots.form
+	switch field.key {
+	case "template":
+		f.templateIx = field.choice
+		if field.choice > 0 && field.choice-1 < len(m.bots.templates) {
+			tpl := m.bots.templates[field.choice-1]
+			if tpl.DefaultRuntimeMode != "" {
+				for i := range f.fields {
+					if f.fields[i].key == "runtime" {
+						f.fields[i].choice = indexOf(f.fields[i].options, tpl.DefaultRuntimeMode)
+					}
+				}
+			}
+		}
+		m.rebuildBotFormFields()
+	}
+}
+
+func (m *OS) submitBotForm() {
+	st := &m.bots
+	f := &st.form
+	byKey := map[string]*botField{}
+	for i := range f.fields {
+		byKey[f.fields[i].key] = &f.fields[i]
+	}
+	text := func(key string) string {
+		if fld := byKey[key]; fld != nil && fld.line != nil {
+			return strings.TrimSpace(fld.line.String())
+		}
+		return ""
+	}
+	enum := func(key, def string) string {
+		if fld := byKey[key]; fld != nil && len(fld.options) > 0 {
+			return fld.options[fld.choice]
+		}
+		return def
+	}
+	if f.editing() {
+		params := map[string]any{"id": f.editingID}
+		if v := text("name"); v != "" {
+			params["name"] = v
+		}
+		if fld := byKey["runtime"]; fld != nil {
+			params["runtime_mode"] = fld.options[fld.choice]
+		}
+		if v := text("agent"); v != "" {
+			params["agent"] = v
+		}
+		if fld := byKey["isolation"]; fld != nil {
+			params["isolation"] = fld.options[fld.choice]
+		}
+		if v := text("cwd"); v != "" {
+			params["cwd"] = v
+		}
+		if f.scheduleOK {
+			params["triggers"] = []bots.Trigger{f.schedule}
+		}
+		if _, err := m.botVerbCall("update-bot", params); err != nil {
+			st.err = err.Error()
+			return
+		}
+	} else {
+		id := text("id")
+		if id == "" {
+			st.err = "id is required"
+			return
+		}
+		params := map[string]any{"id": id}
+		if f.templateIx > 0 && f.templateIx-1 < len(m.bots.templates) {
+			params["template"] = m.bots.templates[f.templateIx-1].ID
+			args := map[string]any{}
+			for name, line := range f.argLines {
+				if v := strings.TrimSpace(line.String()); v != "" {
+					args[name] = v
+				}
+			}
+			if len(args) > 0 {
+				params["args"] = args
+			}
+		}
+		if v := text("name"); v != "" {
+			params["name"] = v
+		}
+		params["runtime_mode"] = enum("runtime", bots.RuntimeTUI)
+		if v := text("agent"); v != "" {
+			params["agent"] = v
+		}
+		params["isolation"] = enum("isolation", bots.IsolationShared)
+		if v := text("cwd"); v != "" {
+			params["cwd"] = v
+		}
+		params["triggers"] = []bots.Trigger{f.schedule}
+		if _, err := m.botVerbCall("create-bot", params); err != nil {
+			st.err = err.Error()
+			return
+		}
+	}
+	st.err = ""
+	st.mode = botModeList
+	m.fetchBots()
+}
+
+func botFieldValue(field botField, f *botForm) string {
+	switch field.kind {
+	case botFieldEnum:
+		if field.choice >= 0 && field.choice < len(field.options) {
+			return field.options[field.choice]
+		}
+		return ""
+	case botFieldSchedule:
+		if !f.scheduleOK {
+			return f.scheduleText
+		}
+		return bots.FormatTriggers([]bots.Trigger{f.schedule})
+	default:
+		if field.line != nil {
+			return field.line.String()
+		}
+		return ""
+	}
+}

@@ -93,6 +93,10 @@ tuios sets these for a hook command, for the command of a custom dock component 
 | `TUIOS_AGENT_PREV_STATE` | The agent state before the change, for an agent hook. |
 | `TUIOS_AGENT_STATE` | The agent state after the change, for an agent hook. |
 | `TUIOS_ATTACHED_HOST` | The machine the client is attached to, or empty on this machine. A dock or rail command gets it. |
+| `TUIOS_BOT_ID` | The id of the bot whose run a hook reports. |
+| `TUIOS_BOT_OUTCOME` | What happened to the bot run: running, done, errored, stopped or timeout. |
+| `TUIOS_BOT_REPO` | The worktree or working directory of the bot run. |
+| `TUIOS_BOT_RUN_ID` | The id of the bot run a hook reports. |
 | `TUIOS_CLICK_BUTTON` | The mouse button that clicked a dock component, as a number, for its command. |
 | `TUIOS_COMMAND` | The command that ended, for a command hook. |
 | `TUIOS_DOCK_COMPONENT` | The name of the custom dock component the command is for. |

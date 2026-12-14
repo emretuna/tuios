@@ -26,6 +26,7 @@ var herdrGlobalEvents = []string{
 	"tab.created", "tab.closed", "tab.focused", "tab.renamed", "tab.moved",
 	"pane.created", "pane.closed", "pane.updated", "pane.focused", "pane.moved", "pane.exited",
 	"pane.agent_detected", "layout.updated",
+	"bot.run_started", "bot.run_finished", "bot.run_failed", "bot.paused",
 }
 
 var herdrPaneEvents = []string{"pane.agent_status_changed", "pane.scroll_changed", "pane.output_matched"}
@@ -36,6 +37,7 @@ var herdrHubTypes = map[string]bool{
 	EventWindowFocused: true, EventWindowMoved: true, EventWorkspaceSwitched: true,
 	EventWorkspaceRenamed: true, EventAgentState: true, EventAgentSeen: true,
 	EventClientSessionChanged: true, EventSessionLabelled: true, EventWorktreeRemoved: true,
+	EventBotRun: true, EventBotChanged: true,
 }
 
 func (d *Daemon) herdrParseSubscriptions(params json.RawMessage) ([]herdrSubscription, *herdrError) {
@@ -92,6 +94,9 @@ type herdrEventData struct {
 	Pane                *herdrPaneInfo  `json:"pane,omitempty"`
 	Tab                 *herdrTab       `json:"tab,omitempty"`
 	Workspace           *herdrWorkspace `json:"workspace,omitempty"`
+	BotID               string          `json:"bot_id,omitempty"`
+	BotRunID            string          `json:"bot_run_id,omitempty"`
+	BotStatus           string          `json:"bot_status,omitempty"`
 }
 
 type herdrPaneMemo struct {
@@ -250,6 +255,25 @@ func (t *herdrTranslator) translate(ev streamEvent) []herdrEvent {
 			data.WorkspaceID = herdrWorkspaceID(id)
 		}
 		return []herdrEvent{global("worktree_removed", data)}
+	case EventBotRun:
+		data := &herdrEventData{BotID: ev.BotID, BotRunID: ev.BotRunID, BotStatus: ev.BotStatus}
+		if sess != nil {
+			data.WorkspaceID = herdrWorkspaceID(sess.ID)
+			if ev.Window != "" {
+				data.PaneID = herdrPaneID(sess.ID, ev.Window)
+			}
+		}
+		switch ev.BotStatus {
+		case "running":
+			return []herdrEvent{global("bot_run_started", data)}
+		case "done":
+			return []herdrEvent{global("bot_run_finished", data)}
+		case "paused":
+			return []herdrEvent{global("bot_paused", data)}
+		case "errored", "timeout", "stopped":
+			return []herdrEvent{global("bot_run_failed", data)}
+		}
+		return nil
 	case EventClientSessionChanged:
 		return t.clientMoved(ev, sess)
 	}

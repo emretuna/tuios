@@ -184,7 +184,7 @@ func (d *Daemon) resolveAgentLaunch(param, spec, pathList string) (agentLaunch, 
 }
 
 func callerEnv(cs *connState, env map[string]string) ([]string, string, *verbError) {
-	if len(env) == 0 {
+	if len(env) == 0 && (cs == nil || len(cs.botEnv) == 0) {
 		return nil, "", nil
 	}
 	if cs != nil && (cs.viaLink || cs.paneOnly) {
@@ -222,6 +222,16 @@ func callerEnv(cs *connState, env map[string]string) ([]string, string, *verbErr
 			return nil, "", invalidParam("env", "env is larger than 256 KiB")
 		}
 		out = append(out, k+"="+v)
+	}
+	if cs != nil && len(cs.botEnv) > 0 {
+		keys := make([]string, 0, len(cs.botEnv))
+		for k := range cs.botEnv {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			out = append(out, k+"="+cs.botEnv[k])
+		}
 	}
 	return out, env["PATH"], nil
 }

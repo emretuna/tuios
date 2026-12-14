@@ -1,0 +1,38 @@
+id = "pr-review"
+category = "coding"
+name = "PR Reviewer"
+description = "Reviews open pull requests or local branch diffs for bugs and regressions"
+default_runtime_mode = "tui"
+default_agent = "claude"
+default_isolation = "shared"
+default_grants = ["read"]
+default_trigger = "manual"
+default_task = "Review {{if .pr_number}}PR #{{.pr_number}}{{else}}changes against {{.base_branch}}{{end}}{{if .focus_paths}} focusing on {{.focus_paths}}{{end}}. Report critical issues first and send a concise summary to human."
+
+[[arg]]
+name = "base_branch"
+label = "Base branch"
+type = "string"
+default = "main"
+description = "Base branch or ref to diff against"
+
+[[arg]]
+name = "pr_number"
+label = "PR number (optional)"
+type = "string"
+default = ""
+description = "Specific GitHub PR number to review via gh, or leave empty for local diff"
+
+[[arg]]
+name = "focus_paths"
+label = "Focus paths (optional)"
+type = "string"
+default = ""
+description = "Comma-separated directories or globs to prioritize"
+
+[[arg]]
+name = "schedule"
+label = "Schedule"
+type = "schedule"
+default = "manual"
+description = "Manual, interval (e.g. 1h), cron, or date/time"

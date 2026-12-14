@@ -189,7 +189,7 @@ func (m *OS) renderInboxPeek(p *inboxPeek, now time.Time) (string, overlay.Geome
 		title = strings.TrimSuffix(title, "s")
 	}
 	panel := overlay.Panel{
-		Title: title + ": " + inboxWho(it),
+		Title: title + ": " + inboxWhoBadged(it),
 		Width: width,
 		Body:  strings.Join(body, "\n"),
 		Hints: hints,

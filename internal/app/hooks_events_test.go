@@ -198,6 +198,10 @@ func TestEveryDeclaredEventIsCovered(t *testing.T) {
 		hooks.AfterThemeChange:     true,
 		hooks.AfterNewWorktree:     true,
 		hooks.AfterSettle:          true,
+		hooks.AfterBotRunStarted:   true,
+		hooks.AfterBotRunFinished:  true,
+		hooks.AfterBotRunFailed:    true,
+		hooks.AfterBotPaused:       true,
 	}
 	for _, e := range hooks.AllEvents() {
 		if !covered[e] {

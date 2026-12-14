@@ -204,6 +204,10 @@ func editConfigFile() error {
 		}
 	}
 
+	return openInEditor(configPath)
+}
+
+func openInEditor(path string) error {
 	editor := os.Getenv("EDITOR")
 	if editor == "" {
 		editor = os.Getenv("VISUAL")
@@ -220,7 +224,7 @@ func editConfigFile() error {
 		return errfmt.Errorf("no editor found. Set the EDITOR environment variable and try again")
 	}
 
-	cmd := exec.Command(editor, configPath)
+	cmd := exec.Command(editor, path)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

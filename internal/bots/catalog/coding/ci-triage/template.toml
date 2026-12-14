@@ -1,0 +1,38 @@
+id = "ci-triage"
+category = "coding"
+name = "CI Triage"
+description = "Inspects failed CI runs or test suites, reproduces failures in a worktree, and proposes fixes"
+default_runtime_mode = "tui"
+default_agent = "claude"
+default_isolation = "worktree"
+default_grants = ["read", "write"]
+default_trigger = "every:30m"
+default_task = "Check {{if .workflow}}workflow {{.workflow}}{{else}}recent CI runs{{end}} on {{.base_branch}}{{if .test_command}} and run `{{.test_command}}`{{end}}. Investigate any failures, attempt a minimal fix if clear, and notify human."
+
+[[arg]]
+name = "base_branch"
+label = "Base branch"
+type = "string"
+default = "main"
+description = "Branch whose CI status or test suite to monitor"
+
+[[arg]]
+name = "workflow"
+label = "CI workflow (optional)"
+type = "string"
+default = ""
+description = "Workflow name or file to filter gh run list"
+
+[[arg]]
+name = "test_command"
+label = "Local test command"
+type = "string"
+default = "go test ./..."
+description = "Command to reproduce failures locally"
+
+[[arg]]
+name = "schedule"
+label = "Schedule"
+type = "schedule"
+default = "every:30m"
+description = "How often to check CI"

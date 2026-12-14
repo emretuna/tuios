@@ -243,6 +243,7 @@ Agents:
 - `crew`: keep a crew's work list, holds and messages in tuios
 - `mail`: mail and questions between agents
 - `inbox`: the Inbox, questions and approvals for the person
+- `bots`: stored agent definitions the daemon runs on triggers
 - `tasks`: task cards: hand out work from the daemon
 - `recipes`: whole jobs, end to end
 - `checkpoints`: undo an agent's turn

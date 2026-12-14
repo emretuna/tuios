@@ -161,6 +161,9 @@ type UserConfig struct {
 	// above. See agents.go.
 	// omitzero keeps [agents.permissions] with grants = [] in the file.
 	Agents AgentsConfig `toml:"agents,omitzero"`
+	// Bots is the [bots] table: daemon-wide bot scheduler settings. Outside
+	// the option registry for the same reason as the tables above. See bots.go.
+	Bots BotsConfig `toml:"bots,omitzero"`
 	// Tasks is the [tasks] table: which stages the task board shows, and
 	// whether the daemon moves cards on its own. See tasks.go.
 	Tasks TasksConfig `toml:"tasks,omitempty"`

@@ -1,0 +1,31 @@
+id = "bug-investigator"
+category = "coding"
+name = "Bug Investigator"
+description = "Reproduces reported bugs in an isolated worktree, isolates root cause, and writes a fix + regression test"
+default_runtime_mode = "tui"
+default_agent = "claude"
+default_isolation = "worktree"
+default_grants = ["read", "write"]
+default_trigger = "manual"
+default_task = "Investigate the bug{{if .repro_hint}}: {{.repro_hint}}{{end}}. Reproduce using `{{.test_command}}`, find root cause, implement a fix with a regression test, and report back to human."
+
+[[arg]]
+name = "base_branch"
+label = "Base branch"
+type = "string"
+default = "main"
+description = "Branch to base the investigation worktree on"
+
+[[arg]]
+name = "test_command"
+label = "Test command"
+type = "string"
+default = "go test ./..."
+description = "Command used to verify reproduction and fix"
+
+[[arg]]
+name = "repro_hint"
+label = "Reproduction hint (optional)"
+type = "string"
+default = ""
+description = "Initial failing symptom, test name, or command"

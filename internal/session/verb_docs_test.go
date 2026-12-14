@@ -45,6 +45,7 @@ func verbDocGroups() []struct {
 		{"handoff_testhooks.verbs.json", handoffTestVerbs()},
 		{"trp_pin.verbs.json", trpVerbs()},
 		{"trp_token.verbs.json", trpTokenVerbs()},
+		{"verb_bot.verbs.json", botVerbs()},
 	}
 }
 

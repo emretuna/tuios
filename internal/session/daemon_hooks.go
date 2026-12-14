@@ -28,6 +28,10 @@ var sessionSideHooks = func() map[hooks.Event]bool {
 	}
 	set[hooks.AfterNewWorktree] = true
 	set[hooks.AfterSettle] = true
+	set[hooks.AfterBotRunStarted] = true
+	set[hooks.AfterBotRunFinished] = true
+	set[hooks.AfterBotRunFailed] = true
+	set[hooks.AfterBotPaused] = true
 	return set
 }()
 

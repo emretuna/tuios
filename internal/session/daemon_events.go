@@ -62,6 +62,8 @@ const (
 	EventKeepAwake            = daemonclient.EventKeepAwake
 	EventTheme                = daemonclient.EventTheme
 	EventPluginUI             = daemonclient.EventPluginUI
+	EventBotRun               = daemonclient.EventBotRun
+	EventBotChanged           = daemonclient.EventBotChanged
 	EventSubscribed           = daemonclient.EventSubscribed
 )
 
@@ -129,6 +131,9 @@ type streamEvent struct {
 	Theme      *ThemeEvent         `json:"theme,omitempty"`
 	Hold       *HoldRow            `json:"hold,omitempty"`
 	PluginUI   *PluginUIEvent      `json:"plugin_ui,omitempty"`
+	BotID      string              `json:"bot_id,omitempty"`
+	BotRunID   string              `json:"bot_run_id,omitempty"`
+	BotStatus  string              `json:"bot_status,omitempty"`
 
 	relayed bool
 }

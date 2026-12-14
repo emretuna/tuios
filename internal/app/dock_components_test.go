@@ -40,7 +40,7 @@ func TestDockEventAliasesMatchTheValidatedSet(t *testing.T) {
 		}
 	}
 	for _, event := range hooks.AllEvents() {
-		if event == hooks.AfterCommandFinished || event == hooks.AfterNewWorktree || event == hooks.AfterSettle {
+		if event == hooks.AfterCommandFinished || event == hooks.AfterNewWorktree || event == hooks.AfterSettle || event == hooks.AfterBotRunStarted || event == hooks.AfterBotRunFinished || event == hooks.AfterBotRunFailed || event == hooks.AfterBotPaused {
 			if slices.Contains(valid, string(event)) {
 				t.Errorf("%q is accepted as a dock event, but no client fires it", event)
 			}

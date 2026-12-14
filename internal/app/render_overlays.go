@@ -167,6 +167,11 @@ func (m *OS) renderOverlays() []*lipgloss.Layer {
 		layers = m.placeOverlayPanel(layers, "themepicker", content, geo, rows)
 	}
 
+	if m.ShowBots {
+		content, geo, rows := m.renderBots()
+		layers = m.placeOverlayPanel(layers, "bots", content, geo, rows)
+	}
+
 	if m.themeEditor.open {
 		layers = append(layers, m.renderThemeEditor())
 	}

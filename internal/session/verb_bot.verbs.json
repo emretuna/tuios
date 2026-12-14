@@ -1,0 +1,179 @@
+{
+  "list-bots": {
+    "description": "List every bot definition in the daemon's config bots folder, with its stored state, how many runs are in flight and its next scheduled run time (Unix nanoseconds, 0 for none).",
+    "returns": [
+      {"name": "bots", "description": "One row per bot: manifest, dir, soul_path, memory_path, state, running and next_run_at."},
+      {"name": "total", "description": "How many bots there are."}
+    ],
+    "examples": ["{\"id\":1,\"verb\":\"list-bots\"}"]
+  },
+  "get-bot": {
+    "description": "Read one bot by id, with its SOUL.md and MEMORY.md contents.",
+    "params": [
+      {"name": "id", "description": "The bot id."}
+    ],
+    "returns": [
+      {"name": "bot", "description": "The bot row, as list-bots gives it."},
+      {"name": "soul", "description": "The contents of the bot's SOUL.md."},
+      {"name": "memory", "description": "The contents of the bot's MEMORY.md."}
+    ],
+    "examples": ["{\"id\":1,\"verb\":\"get-bot\",\"params\":{\"id\":\"pr-bot\"}}"]
+  },
+  "list-bot-templates": {
+    "description": "List the built-in bot templates, optionally filtered by category.",
+    "params": [
+      {"name": "category", "description": "Only templates in this category, such as coding. Empty lists every template."}
+    ],
+    "returns": [
+      {"name": "templates", "description": "One row per template, with its args and default soul and memory text."},
+      {"name": "total", "description": "How many templates the list holds."}
+    ],
+    "examples": ["{\"id\":1,\"verb\":\"list-bot-templates\"}"]
+  },
+  "create-bot": {
+    "description": "Create a bot in the config bots folder. With template, the bot is instantiated from that template and args fills its arguments; without one, the fields given are the manifest. Grants respond and admin are refused. Creating an id that exists fails. Needs the admin grant.",
+    "params": [
+      {"name": "id", "description": "The bot id: lowercase letters, digits, - and _, starting with a letter or digit."},
+      {"name": "name", "description": "The bot's display name. Empty uses the template name, else the id."},
+      {"name": "description", "description": "One line on what the bot does."},
+      {"name": "template", "description": "A built-in template id from list-bot-templates. Empty builds the manifest from the given fields."},
+      {"name": "args", "description": "Template arguments by name, as strings. Unknown or missing required arguments fail."},
+      {"name": "runtime_mode", "description": "How the bot's agent pane runs: tui, acp or codex. Empty uses the template default, else tui."},
+      {"name": "agent", "description": "The harness or program to start. Empty uses the template default, else claude."},
+      {"name": "preset", "description": "A named [agents.presets] entry. It wins over agent when both end up empty."},
+      {"name": "model", "description": "The model to ask the harness for, when it takes one."},
+      {"name": "effort", "description": "The reasoning effort to ask the harness for, when it takes one."},
+      {"name": "permission_mode", "description": "The permission mode to start the harness in."},
+      {"name": "cwd", "description": "The folder the bot's agent starts in. Empty is the daemon's folder."},
+      {"name": "session", "description": "The session the bot's pane opens in. Empty is bots."},
+      {"name": "isolation", "description": "shared or worktree. worktree prepares a git worktree for the run and starts there; never removed by the daemon."},
+      {"name": "base_branch", "description": "The branch a worktree run branches from. Empty is HEAD."},
+      {"name": "grants", "description": "The grants the bot's pane holds. respond and admin are refused."},
+      {"name": "enabled", "description": "Whether scheduled and event triggers may fire. Default true."},
+      {"name": "schedule", "description": "A schedule shorthand: manual, every:<duration>, cron:<expr> or once:<timestamp>. Explicit triggers win over it."},
+      {"name": "triggers", "description": "Explicit trigger objects, each with a kind of manual, interval, cron, once or event."},
+      {"name": "task", "description": "The task text given to the agent on every run. Empty uses the template task."},
+      {"name": "env", "description": "Extra environment for the bot's pane. TUIOS_BOT_ID and TUIOS_BOT_RUN_ID are always set on top."},
+      {"name": "overlap", "description": "What a run does when the bot is already at its concurrency cap: skip, queue or allow. Default skip."},
+      {"name": "timeout", "description": "How long one run may take, as a Go duration. Default 30m."},
+      {"name": "keep_pane", "description": "Whether the pane stays after a run: always, on_error or never. Default on_error."},
+      {"name": "quiet_hours", "description": "Quiet hours as HH:MM-HH:MM in local time, such as 22:00-07:00. Scheduled and event runs are skipped inside it. Empty is off."},
+      {"name": "max_concurrent", "description": "The most runs of this bot in flight at once. Default 1."},
+      {"name": "max_consecutive_failures", "description": "Failures in a row before the bot auto-pauses. Default 3."},
+      {"name": "soul", "description": "The SOUL.md contents. Empty uses the template soul or a default."},
+      {"name": "memory", "description": "The MEMORY.md contents. Empty uses the template memory or a default."}
+    ],
+    "returns": [
+      {"name": "bot", "description": "The created bot row, as list-bots gives it."}
+    ],
+    "examples": ["{\"id\":1,\"verb\":\"create-bot\",\"params\":{\"id\":\"pr-bot\",\"template\":\"pr-review\",\"args\":{\"base_branch\":\"main\"}}}"]
+  },
+  "update-bot": {
+    "description": "Patch a bot's manifest fields. Only fields present in the params change; soul and memory replace SOUL.md and MEMORY.md. Needs the admin grant.",
+    "params": [
+      {"name": "id", "description": "The bot id."},
+      {"name": "name", "description": "The bot's display name."},
+      {"name": "description", "description": "One line on what the bot does."},
+      {"name": "runtime_mode", "description": "tui, acp or codex."},
+      {"name": "agent", "description": "The harness or program to start."},
+      {"name": "preset", "description": "A named [agents.presets] entry."},
+      {"name": "model", "description": "The model to ask the harness for."},
+      {"name": "effort", "description": "The reasoning effort to ask the harness for."},
+      {"name": "permission_mode", "description": "The permission mode to start the harness in."},
+      {"name": "cwd", "description": "The folder the bot's agent starts in."},
+      {"name": "session", "description": "The session the bot's pane opens in."},
+      {"name": "isolation", "description": "shared or worktree."},
+      {"name": "base_branch", "description": "The branch a worktree run branches from."},
+      {"name": "grants", "description": "The grants the bot's pane holds. respond and admin are refused."},
+      {"name": "enabled", "description": "Whether scheduled and event triggers may fire."},
+      {"name": "schedule", "description": "A schedule shorthand replacing the triggers. Explicit triggers win over it."},
+      {"name": "triggers", "description": "Explicit trigger objects replacing the current ones."},
+      {"name": "task", "description": "The task text given to the agent on every run."},
+      {"name": "env", "description": "Extra environment for the bot's pane."},
+      {"name": "overlap", "description": "skip, queue or allow."},
+      {"name": "timeout", "description": "How long one run may take, as a Go duration."},
+      {"name": "keep_pane", "description": "always, on_error or never."},
+      {"name": "quiet_hours", "description": "HH:MM-HH:MM in local time. Empty is off."},
+      {"name": "max_concurrent", "description": "The most runs of this bot in flight at once."},
+      {"name": "max_consecutive_failures", "description": "Failures in a row before the bot auto-pauses."},
+      {"name": "soul", "description": "Replace SOUL.md with this text."},
+      {"name": "memory", "description": "Replace MEMORY.md with this text."}
+    ],
+    "returns": [
+      {"name": "bot", "description": "The updated bot row, as list-bots gives it."}
+    ],
+    "examples": ["{\"id\":1,\"verb\":\"update-bot\",\"params\":{\"id\":\"pr-bot\",\"enabled\":false}}"]
+  },
+  "delete-bot": {
+    "description": "Stop the bot's active runs, drop its queued runs and remove its config and state folders. Needs the admin grant.",
+    "params": [
+      {"name": "id", "description": "The bot id."}
+    ],
+    "returns": [
+      {"name": "id", "description": "The deleted bot's id."},
+      {"name": "deleted", "description": "True: the bot was deleted."}
+    ],
+    "examples": ["{\"id\":1,\"verb\":\"delete-bot\",\"params\":{\"id\":\"pr-bot\"}}"]
+  },
+  "enable-bot": {
+    "description": "Enable a bot and clear its auto-pause. Needs the admin grant.",
+    "params": [
+      {"name": "id", "description": "The bot id."}
+    ],
+    "returns": [
+      {"name": "bot", "description": "The bot row after enabling, as list-bots gives it."}
+    ],
+    "examples": ["{\"id\":1,\"verb\":\"enable-bot\",\"params\":{\"id\":\"pr-bot\"}}"]
+  },
+  "disable-bot": {
+    "description": "Disable a bot so scheduled and event triggers no longer fire. Needs the admin grant.",
+    "params": [
+      {"name": "id", "description": "The bot id."}
+    ],
+    "returns": [
+      {"name": "bot", "description": "The bot row after disabling, as list-bots gives it."}
+    ],
+    "examples": ["{\"id\":1,\"verb\":\"disable-bot\",\"params\":{\"id\":\"pr-bot\"}}"]
+  },
+  "run-bot": {
+    "description": "Start one run of a bot now. A manual run fires even when the bot is disabled, auto-paused or in quiet hours, and clears an auto-pause. Status is running, skipped (at a concurrency cap) or queued. Needs the fan grant.",
+    "params": [
+      {"name": "id", "description": "The bot id."},
+      {"name": "prompt", "description": "Replace the manifest task for this run only."},
+      {"name": "cwd", "description": "Start this run in this folder instead of the manifest cwd."}
+    ],
+    "returns": [
+      {"name": "run_id", "description": "The run's id. Empty when the run was skipped."},
+      {"name": "bot_id", "description": "The bot that ran."},
+      {"name": "session", "description": "The session the run's pane opened in."},
+      {"name": "window_id", "description": "The run pane's window id. Empty when skipped or queued."},
+      {"name": "status", "description": "running, skipped or queued."}
+    ],
+    "examples": ["{\"id\":1,\"verb\":\"run-bot\",\"params\":{\"id\":\"pr-bot\"}}"]
+  },
+  "stop-bot-run": {
+    "description": "Stop the bot's active run, or the named run, and finish it as stopped. Needs the fan grant.",
+    "params": [
+      {"name": "id", "description": "The bot id."},
+      {"name": "run_id", "description": "The run to stop. Empty stops the bot's latest active run."}
+    ],
+    "returns": [
+      {"name": "bot_id", "description": "The bot whose run stopped."},
+      {"name": "run_id", "description": "The run that stopped."},
+      {"name": "stopped", "description": "True: the run was stopped."}
+    ],
+    "examples": ["{\"id\":1,\"verb\":\"stop-bot-run\",\"params\":{\"id\":\"pr-bot\"}}"]
+  },
+  "list-bot-runs": {
+    "description": "List a bot's recent run records, newest first. At most 200 runs are kept.",
+    "params": [
+      {"name": "id", "description": "The bot id."},
+      {"name": "limit", "description": "The most runs to return. Default 20."}
+    ],
+    "returns": [
+      {"name": "runs", "description": "One record per run: run_id, trigger, runtime_mode, status, started_at, ended_at, session, window_id, worktree, branch, prompt, summary and error."},
+      {"name": "total", "description": "How many runs the list holds."}
+    ],
+    "examples": ["{\"id\":1,\"verb\":\"list-bot-runs\",\"params\":{\"id\":\"pr-bot\",\"limit\":5}}"]
+  }
+}

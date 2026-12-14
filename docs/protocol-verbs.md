@@ -42,15 +42,19 @@ It also has more about the verbs that need it.
 - [`command-history`](#command-history)
 - [`compare-fan`](#compare-fan)
 - [`connect-host`](#connect-host)
+- [`create-bot`](#create-bot)
 - [`daemon-upgrade`](#daemon-upgrade)
 - [`delegate`](#delegate)
+- [`delete-bot`](#delete-bot)
 - [`delete-buffer`](#delete-buffer)
 - [`detach-client`](#detach-client)
 - [`detach-task`](#detach-task)
+- [`disable-bot`](#disable-bot)
 - [`disconnect-host`](#disconnect-host)
 - [`dismiss-attention`](#dismiss-attention)
 - [`display-env`](#display-env)
 - [`drop-files`](#drop-files)
+- [`enable-bot`](#enable-bot)
 - [`exec`](#exec)
 - [`explain-agent-detect`](#explain-agent-detect)
 - [`explain-agent-screen`](#explain-agent-screen)
@@ -76,6 +80,7 @@ It also has more about the verbs that need it.
 - [`forget-conversation`](#forget-conversation)
 - [`get-agent-state`](#get-agent-state)
 - [`get-approval`](#get-approval)
+- [`get-bot`](#get-bot)
 - [`get-keep-awake`](#get-keep-awake)
 - [`get-note`](#get-note)
 - [`get-option`](#get-option)
@@ -93,6 +98,9 @@ It also has more about the verbs that need it.
 - [`link-peer`](#link-peer)
 - [`list-agents`](#list-agents)
 - [`list-attention`](#list-attention)
+- [`list-bot-runs`](#list-bot-runs)
+- [`list-bot-templates`](#list-bot-templates)
+- [`list-bots`](#list-bots)
 - [`list-buffers`](#list-buffers)
 - [`list-checkpoints`](#list-checkpoints)
 - [`list-clients`](#list-clients)
@@ -190,6 +198,7 @@ It also has more about the verbs that need it.
 - [`rex-pane`](#rex-pane)
 - [`rex-show`](#rex-show)
 - [`run`](#run)
+- [`run-bot`](#run-bot)
 - [`run-command`](#run-command)
 - [`run-task-verify`](#run-task-verify)
 - [`screenshot`](#screenshot)
@@ -236,6 +245,7 @@ It also has more about the verbs that need it.
 - [`stash-get`](#stash-get)
 - [`stash-list`](#stash-list)
 - [`stash-put`](#stash-put)
+- [`stop-bot-run`](#stop-bot-run)
 - [`stop-pipe-pane`](#stop-pipe-pane)
 - [`stop-recording`](#stop-recording)
 - [`stream-pane`](#stream-pane)
@@ -266,6 +276,7 @@ It also has more about the verbs that need it.
 - [`trp-token-revoke`](#trp-token-revoke)
 - [`unlock-worktree`](#unlock-worktree)
 - [`unsubscribe`](#unsubscribe)
+- [`update-bot`](#update-bot)
 - [`verify-fan`](#verify-fan)
 - [`wait-dir`](#wait-dir)
 - [`wait-for`](#wait-for)
@@ -1173,6 +1184,50 @@ Open the link to a host that disconnect-host closed. The link dials at once. A h
 {"id":1,"verb":"connect-host","params":{"host":"build"}}
 ```
 
+### `create-bot`
+
+Create a bot in the config bots folder. With template, the bot is instantiated from that template and args fills its arguments; without one, the fields given are the manifest. Grants respond and admin are refused. Creating an id that exists fails. Needs the admin grant.
+
+| Param | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `id` | string | yes |  | The bot id: lowercase letters, digits, - and _, starting with a letter or digit. |
+| `name` | string |  |  | The bot's display name. Empty uses the template name, else the id. |
+| `description` | string |  |  | One line on what the bot does. |
+| `template` | string |  |  | A built-in template id from list-bot-templates. Empty builds the manifest from the given fields. |
+| `args` | object |  |  | Template arguments by name, as strings. Unknown or missing required arguments fail. |
+| `runtime_mode` | string |  |  | How the bot's agent pane runs: tui, acp or codex. Empty uses the template default, else tui. One of `tui`, `acp` or `codex`. |
+| `agent` | string |  |  | The harness or program to start. Empty uses the template default, else claude. |
+| `preset` | string |  |  | A named [agents.presets] entry. It wins over agent when both end up empty. |
+| `model` | string |  |  | The model to ask the harness for, when it takes one. |
+| `effort` | string |  |  | The reasoning effort to ask the harness for, when it takes one. |
+| `permission_mode` | string |  |  | The permission mode to start the harness in. |
+| `cwd` | string |  |  | The folder the bot's agent starts in. Empty is the daemon's folder. |
+| `session` | string |  |  | The session the bot's pane opens in. Empty is bots. |
+| `isolation` | string |  |  | shared or worktree. worktree prepares a git worktree for the run and starts there; never removed by the daemon. One of `shared` or `worktree`. |
+| `base_branch` | string |  |  | The branch a worktree run branches from. Empty is HEAD. |
+| `grants` | []string |  |  | The grants the bot's pane holds. respond and admin are refused. |
+| `enabled` | bool |  |  | Whether scheduled and event triggers may fire. Default true. |
+| `schedule` | string |  |  | A schedule shorthand: manual, every:<duration>, cron:<expr> or once:<timestamp>. Explicit triggers win over it. |
+| `triggers` | []object |  |  | Explicit trigger objects, each with a kind of manual, interval, cron, once or event. |
+| `task` | string |  |  | The task text given to the agent on every run. Empty uses the template task. |
+| `env` | object |  |  | Extra environment for the bot's pane. TUIOS_BOT_ID and TUIOS_BOT_RUN_ID are always set on top. |
+| `overlap` | string |  |  | What a run does when the bot is already at its concurrency cap: skip, queue or allow. Default skip. One of `skip`, `queue` or `allow`. |
+| `timeout` | string |  |  | How long one run may take, as a Go duration. Default 30m. |
+| `keep_pane` | string |  |  | Whether the pane stays after a run: always, on_error or never. Default on_error. One of `on_error`, `always` or `never`. |
+| `quiet_hours` | string |  |  | Quiet hours as HH:MM-HH:MM in local time, such as 22:00-07:00. Scheduled and event runs are skipped inside it. Empty is off. |
+| `max_concurrent` | int |  |  | The most runs of this bot in flight at once. Default 1. |
+| `max_consecutive_failures` | int |  |  | Failures in a row before the bot auto-pauses. Default 3. |
+| `soul` | string |  |  | The SOUL.md contents. Empty uses the template soul or a default. |
+| `memory` | string |  |  | The MEMORY.md contents. Empty uses the template memory or a default. |
+
+| Result field | Type | Description |
+|---|---|---|
+| `bot` | object | The created bot row, as list-bots gives it. |
+
+```json
+{"id":1,"verb":"create-bot","params":{"id":"pr-bot","template":"pr-review","args":{"base_branch":"main"}}}
+```
+
 ### `daemon-upgrade`
 
 Upgrade the daemon live to another tuios binary. Every pane's process keeps running, with the same pid, terminal and screen, and the daemon keeps its pid. The binary is run once first and must say it reads this daemon's state; a refusal changes nothing. The call answers once every pane is stopped and written down. Then every client is told and dropped, and the daemon execs the binary in place. Call hello until instance changes: its upgrade field says what the handoff measured, and has fallback set when the new binary could not take the panes and the binary that was running took them back, and recovered too when the new image died first and the handoff's keeper started that binary under a new pid. Refused on Windows, while a pane runs on another machine or here for another machine, while a fan check, a capturing popup, a hook or a plugin command runs, and to a plugin or over a link, whatever its grants. From a caller inside a pane it first asks the person in a dialog on every attached client, naming the binary's full path, its version and the pane, and blocks for up to 60 s: only Yes, pressed at a client, lets it go on, and anything else is forbidden.
@@ -1238,6 +1293,23 @@ Hand a task to a child agent: start it with start-agent, linked to its parent an
 
 ```json
 {"id":1,"verb":"delegate","params":{"agent":"codex","isolation":"worktree","role":"test","prompt":"Add tests for the parser.","wait":300000}}
+```
+
+### `delete-bot`
+
+Stop the bot's active runs, drop its queued runs and remove its config and state folders. Needs the admin grant.
+
+| Param | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `id` | string | yes |  | The bot id. |
+
+| Result field | Type | Description |
+|---|---|---|
+| `id` | string | The deleted bot's id. |
+| `deleted` | bool | True: the bot was deleted. |
+
+```json
+{"id":1,"verb":"delete-bot","params":{"id":"pr-bot"}}
 ```
 
 ### `delete-buffer`
@@ -1314,6 +1386,22 @@ Take an attachment off a task card. Its file goes when no card names it. A pane 
 
 ```json
 {"id":1,"verb":"detach-task","params":{"session":"work","id":"t1","name":"after.png"}}
+```
+
+### `disable-bot`
+
+Disable a bot so scheduled and event triggers no longer fire. Needs the admin grant.
+
+| Param | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `id` | string | yes |  | The bot id. |
+
+| Result field | Type | Description |
+|---|---|---|
+| `bot` | object | The bot row after disabling, as list-bots gives it. |
+
+```json
+{"id":1,"verb":"disable-bot","params":{"id":"pr-bot"}}
 ```
 
 ### `disconnect-host`
@@ -1394,6 +1482,22 @@ Give a pane on a machine the paths of files on this machine. For this machine th
 
 ```json
 {"id":1,"verb":"drop-files","params":{"host":"build","paths":["~/Desktop/screenshot.png"]}}
+```
+
+### `enable-bot`
+
+Enable a bot and clear its auto-pause. Needs the admin grant.
+
+| Param | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `id` | string | yes |  | The bot id. |
+
+| Result field | Type | Description |
+|---|---|---|
+| `bot` | object | The bot row after enabling, as list-bots gives it. |
+
+```json
+{"id":1,"verb":"enable-bot","params":{"id":"pr-bot"}}
 ```
 
 ### `exec`
@@ -2055,6 +2159,24 @@ Read a held approval or plan whole: the summary, the tool and its target, the an
 {"id":1,"verb":"get-approval","params":{"request_id":"9f86d081884c7d65"}}
 ```
 
+### `get-bot`
+
+Read one bot by id, with its SOUL.md and MEMORY.md contents.
+
+| Param | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `id` | string | yes |  | The bot id. |
+
+| Result field | Type | Description |
+|---|---|---|
+| `bot` | object | The bot row, as list-bots gives it. |
+| `soul` | string | The contents of the bot's SOUL.md. |
+| `memory` | string | The contents of the bot's MEMORY.md. |
+
+```json
+{"id":1,"verb":"get-bot","params":{"id":"pr-bot"}}
+```
+
 ### `get-keep-awake`
 
 Report whether the daemon holds the machine awake: [daemon] keep_awake, the hold, the working agent panes on this machine, and the method the system uses.
@@ -2490,6 +2612,56 @@ List the Inbox: everything in every session waiting for the person, on this mach
 
 ```json
 {"id":1,"verb":"list-attention","params":{"select":"harness:codex needs:you"}}
+```
+
+### `list-bot-runs`
+
+List a bot's recent run records, newest first. At most 200 runs are kept.
+
+| Param | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `id` | string | yes |  | The bot id. |
+| `limit` | int |  | `20` | The most runs to return. Default 20. |
+
+| Result field | Type | Description |
+|---|---|---|
+| `runs` | []object | One record per run: run_id, trigger, runtime_mode, status, started_at, ended_at, session, window_id, worktree, branch, prompt, summary and error. |
+| `total` | int | How many runs the list holds. |
+
+```json
+{"id":1,"verb":"list-bot-runs","params":{"id":"pr-bot","limit":5}}
+```
+
+### `list-bot-templates`
+
+List the built-in bot templates, optionally filtered by category.
+
+| Param | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `category` | string |  |  | Only templates in this category, such as coding. Empty lists every template. |
+
+| Result field | Type | Description |
+|---|---|---|
+| `templates` | []object | One row per template, with its args and default soul and memory text. |
+| `total` | int | How many templates the list holds. |
+
+```json
+{"id":1,"verb":"list-bot-templates"}
+```
+
+### `list-bots`
+
+List every bot definition in the daemon's config bots folder, with its stored state, how many runs are in flight and its next scheduled run time (Unix nanoseconds, 0 for none).
+
+No params.
+
+| Result field | Type | Description |
+|---|---|---|
+| `bots` | []object | One row per bot: manifest, dir, soul_path, memory_path, state, running and next_run_at. |
+| `total` | int | How many bots there are. |
+
+```json
+{"id":1,"verb":"list-bots"}
 ```
 
 ### `list-buffers`
@@ -4892,6 +5064,28 @@ Type one command line at a pane's shell prompt, wait for the shell to report it 
 {"id":1,"verb":"run","params":{"session":"work","window":"build","command":"make lint","lines":40}}
 ```
 
+### `run-bot`
+
+Start one run of a bot now. A manual run fires even when the bot is disabled, auto-paused or in quiet hours, and clears an auto-pause. Status is running, skipped (at a concurrency cap) or queued. Needs the fan grant.
+
+| Param | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `id` | string | yes |  | The bot id. |
+| `prompt` | string |  |  | Replace the manifest task for this run only. |
+| `cwd` | string |  |  | Start this run in this folder instead of the manifest cwd. |
+
+| Result field | Type | Description |
+|---|---|---|
+| `run_id` | string | The run's id. Empty when the run was skipped. |
+| `bot_id` | string | The bot that ran. |
+| `session` | string | The session the run's pane opened in. |
+| `window_id` | string | The run pane's window id. Empty when skipped or queued. |
+| `status` | string | running, skipped or queued. One of `running`, `skipped` or `queued`. |
+
+```json
+{"id":1,"verb":"run-bot","params":{"id":"pr-bot"}}
+```
+
 ### `run-command`
 
 Run one tape command, or any keybinding action by the name config.toml binds it to. Prefer a verb where one exists: a verb reports what changed, this reports only that the command ran.
@@ -6164,6 +6358,25 @@ Copy a file into the session's own file store and answer with the stored path. T
 {"id":1,"verb":"stash-put","params":{"session":"work","path":"/tmp/flame.png"}}
 ```
 
+### `stop-bot-run`
+
+Stop the bot's active run, or the named run, and finish it as stopped. Needs the fan grant.
+
+| Param | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `id` | string | yes |  | The bot id. |
+| `run_id` | string |  |  | The run to stop. Empty stops the bot's latest active run. |
+
+| Result field | Type | Description |
+|---|---|---|
+| `bot_id` | string | The bot whose run stopped. |
+| `run_id` | string | The run that stopped. |
+| `stopped` | bool | True: the run was stopped. |
+
+```json
+{"id":1,"verb":"stop-bot-run","params":{"id":"pr-bot"}}
+```
+
 ### `stop-pipe-pane`
 
 Stop a pane's pipe. Answers once the file is closed or the command has ended.
@@ -6875,6 +7088,48 @@ No params.
 
 ```json
 {"id":1,"verb":"unsubscribe"}
+```
+
+### `update-bot`
+
+Patch a bot's manifest fields. Only fields present in the params change; soul and memory replace SOUL.md and MEMORY.md. Needs the admin grant.
+
+| Param | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `id` | string | yes |  | The bot id. |
+| `name` | string |  |  | The bot's display name. |
+| `description` | string |  |  | One line on what the bot does. |
+| `runtime_mode` | string |  |  | tui, acp or codex. One of `tui`, `acp` or `codex`. |
+| `agent` | string |  |  | The harness or program to start. |
+| `preset` | string |  |  | A named [agents.presets] entry. |
+| `model` | string |  |  | The model to ask the harness for. |
+| `effort` | string |  |  | The reasoning effort to ask the harness for. |
+| `permission_mode` | string |  |  | The permission mode to start the harness in. |
+| `cwd` | string |  |  | The folder the bot's agent starts in. |
+| `session` | string |  |  | The session the bot's pane opens in. |
+| `isolation` | string |  |  | shared or worktree. One of `shared` or `worktree`. |
+| `base_branch` | string |  |  | The branch a worktree run branches from. |
+| `grants` | []string |  |  | The grants the bot's pane holds. respond and admin are refused. |
+| `enabled` | bool |  |  | Whether scheduled and event triggers may fire. |
+| `schedule` | string |  |  | A schedule shorthand replacing the triggers. Explicit triggers win over it. |
+| `triggers` | []object |  |  | Explicit trigger objects replacing the current ones. |
+| `task` | string |  |  | The task text given to the agent on every run. |
+| `env` | object |  |  | Extra environment for the bot's pane. |
+| `overlap` | string |  |  | skip, queue or allow. One of `skip`, `queue` or `allow`. |
+| `timeout` | string |  |  | How long one run may take, as a Go duration. |
+| `keep_pane` | string |  |  | always, on_error or never. One of `on_error`, `always` or `never`. |
+| `quiet_hours` | string |  |  | HH:MM-HH:MM in local time. Empty is off. |
+| `max_concurrent` | int |  |  | The most runs of this bot in flight at once. |
+| `max_consecutive_failures` | int |  |  | Failures in a row before the bot auto-pauses. |
+| `soul` | string |  |  | Replace SOUL.md with this text. |
+| `memory` | string |  |  | Replace MEMORY.md with this text. |
+
+| Result field | Type | Description |
+|---|---|---|
+| `bot` | object | The updated bot row, as list-bots gives it. |
+
+```json
+{"id":1,"verb":"update-bot","params":{"id":"pr-bot","enabled":false}}
 ```
 
 ### `verify-fan`

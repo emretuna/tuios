@@ -1208,7 +1208,7 @@ func (m *OS) ckRowFacts(r ckRow, e sidebarAgentEntry) (name, harness, place, wai
 	if r.hasItem {
 		it := r.item
 		if r.agent < 0 {
-			name, harness = inboxWho(it), ckHarness(it.Harness)
+			name, harness = inboxWhoBadged(it), ckHarness(it.Harness)
 			place = m.inboxWhere(it)
 		}
 		wait = units.Waited(it.Since, now)
@@ -2709,7 +2709,7 @@ func (m *OS) drawItemCard(c *ckCanvas, l ckLook, r ckRow, x, w, y0, y1, top int,
 	case it.SnoozedUntil != 0:
 		when = ", snoozed " + inboxSnoozedWhen(it.SnoozedUntil, now)
 	}
-	c.text(tx, ty, x+w-14, ckSeg{t: "   " + inboxWho(it) + when, fg: pal.FgMute})
+	c.text(tx, ty, x+w-14, ckSeg{t: "   " + inboxWhoBadged(it) + when, fg: pal.FgMute})
 	if inboxRisky(it) || len(it.RiskyFlags) > 0 {
 		c.textR(x+w-2, ty, ckSeg{t: " risky ", fg: chromekit.Readable(pal.Warn, l.warnTint), bg: l.warnTint, attrs: ckBold})
 	} else if !answerable && !(it.Kind == session.AttentionAsk && it.RequestID != "") {

@@ -336,6 +336,10 @@ type AttentionItem struct {
 	WithParentUntil int64 `json:"with_parent_until,omitempty"`
 	// Rex names the Rex block of a rex_run item.
 	Rex *RexRunRef `json:"rex,omitempty"`
+	// BotID and BotRunID name the bot and run whose pane this item is
+	// about, when a bot run's agent raised it. Empty for every other item.
+	BotID    string `json:"bot_id,omitempty"`
+	BotRunID string `json:"bot_run_id,omitempty"`
 }
 
 // RexRunRef names the Rex block of a rex_run item: the server by the name

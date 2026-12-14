@@ -164,6 +164,8 @@ func overlayKey(kind string, msg tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd, 
 		out, cmd = handleNavigatorInput(msg, o)
 	case "goto":
 		out, cmd = handleGotoPickerInput(msg, o)
+	case "bots":
+		out, cmd = handleBotsInput(msg, o)
 	case "buffers":
 		out, cmd = handleBufferChooserInput(msg, o)
 	case "message":

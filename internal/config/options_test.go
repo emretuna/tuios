@@ -34,6 +34,7 @@ var optionWalkSkips = map[string]string{
 	"hosts":                            "a map of host name to its address, which no single settable path can spell",
 	"notify":                           "where the Inbox's text goes and with which credentials, which a pane must not change over the control protocol",
 	"plugins":                          "which plugins run outside every pane with the person's rights, which set-option, a verb any pane can call, must not be able to change",
+	"bots":                             "file-plane config the daemon reads from the file, like [hosts]; a pane must not change the scheduler over the control protocol",
 	"ssh":                              "the limits of the tuios ssh server, read from the file when it starts; a pane must not change what guards the server over the control protocol",
 	"tailscale":                        "file-plane config for what the hosts table suggests, read from the file by the two callers that use it, like [hosts] above",
 	"appearance.sidebar.agent_row":     "a table of tokens, each with a look and an ordered rule list, which no single settable path can spell",

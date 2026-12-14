@@ -704,6 +704,11 @@ func GetCommandPaletteItems() []CommandPaletteItem {
 			Category: paletteCategoryAgents,
 		},
 		{
+			Name:     "Bots: open",
+			Bind:     "open_bots",
+			Category: paletteCategoryAgents,
+		},
+		{
 			Name:     "Agents: what needs you",
 			Bind:     "prefix_inbox",
 			Category: paletteCategoryAgents,

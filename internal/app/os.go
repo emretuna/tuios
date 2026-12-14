@@ -1148,6 +1148,8 @@ type OS struct {
 
 	// Theme picker overlay state.
 	ShowThemePicker     bool
+	ShowBots            bool
+	bots                botsOverlayState
 	presetPicker        presetPickerState
 	presetHint          *presetSuggestion
 	themeList           listnav.State

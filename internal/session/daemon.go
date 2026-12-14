@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Gaurav-Gosain/tuios/internal/bots"
 	"github.com/Gaurav-Gosain/tuios/internal/config"
 	"github.com/Gaurav-Gosain/tuios/internal/errfmt"
 	"github.com/Gaurav-Gosain/tuios/internal/federation"
@@ -144,6 +145,7 @@ type Daemon struct {
 	agents *agentBus
 
 	attention     *attentionStore
+	bots          *botManager
 	pluginConfirm pluginConfirms
 	awake         *awakeKeeper
 	holds         holdTable
@@ -381,6 +383,7 @@ type connState struct {
 
 	replyFailed func()
 
+	botEnv  map[string]string
 	viaLink bool
 
 	linkHuman bool
@@ -706,6 +709,11 @@ type DaemonConfig struct {
 	// AgentPresets is [agents.presets]: named start-agent params. See
 	// agent_presets.go.
 	AgentPresets map[string]config.AgentPreset
+	// BotsEnabled, BotsMaxConcurrent and BotsQuietHours are the [bots] table.
+	// See bot_manager.go.
+	BotsEnabled       bool
+	BotsMaxConcurrent int
+	BotsQuietHours    string
 	// AgentMaxDepth is agents.max_depth: the deepest pane an agent start
 	// may make. Zero or less sets no cap. See agent_depth.go.
 	AgentMaxDepth int
@@ -838,6 +846,9 @@ func NewDaemon(cfg *DaemonConfig) *Daemon {
 	d.configPath = cfg.ConfigPath
 	d.SetPaneLogDefaults(cfg.PaneLogDir, cfg.PaneLogMaxMB, cfg.PaneLogKeep)
 	d.plugins = newPluginHost(d, cfg.Plugins)
+	if cfg.ConfigPath != "" {
+		d.bots = newBotManager(d, bots.NewStore(bots.ConfigBotsDir(cfg.ConfigPath), bots.DefaultStateBotsDir()), botManagerConfig{Enabled: cfg.BotsEnabled, MaxConcurrent: cfg.BotsMaxConcurrent, QuietHours: cfg.BotsQuietHours})
+	}
 	d.hostDial = cfg.HostDial
 	d.hostDialStreams = cfg.HostDialStreams
 	d.fleet = newHostFleet(d)
@@ -1243,6 +1254,9 @@ func (d *Daemon) serve() {
 	d.startHostsWatch()
 	d.notify.start()
 	d.plugins.start()
+	if d.bots != nil {
+		d.bots.start()
+	}
 	d.awake.start(d.ctx)
 	d.resumeRexBridge()
 	d.resumeRexDirectory()
@@ -1411,6 +1425,9 @@ func (d *Daemon) shutdown() error {
 		if d.linkHumanListener != nil {
 			_ = d.linkHumanListener.Close()
 			_ = os.Remove(LinkHumanSocketPath(d.manager.SocketPath()))
+		}
+		if d.bots != nil {
+			d.bots.stop()
 		}
 		d.plugins.stop()
 		if d.herdrListener != nil {

@@ -84,6 +84,7 @@ var HookEvents = []string{
 	"tab.created", "tab.closed", "tab.renamed", "tab.moved", "tab.focused",
 	"pane.created", "pane.closed", "pane.focused", "pane.moved", "pane.exited",
 	"pane.agent_detected", "pane.agent_status_changed",
+	"bot.run_started", "bot.run_finished", "bot.run_failed", "bot.paused",
 }
 
 // Size is a popup width or height: cells ("60") or a share of the screen
