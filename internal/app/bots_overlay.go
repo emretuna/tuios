@@ -56,6 +56,12 @@ type botsOverlayState struct {
 	canvas        ckCanvas
 	clickAt       time.Time
 	clickKey      string
+	sheetHits     []botSheetHit
+}
+
+type botSheetHit struct {
+	x0, y0, x1, y1 int
+	action         string
 }
 
 type botFieldKind int
@@ -78,6 +84,7 @@ type botField struct {
 type botForm struct {
 	fields       []botField
 	cursor       int
+	scroll       int
 	editingID    string
 	templateIx   int
 	argLines     map[string]*textedit.Line
@@ -538,6 +545,15 @@ func (m *OS) rebuildBotFormFields() {
 	}
 }
 
+func (m *OS) openSchedulePicker() {
+	st := &m.bots
+	f := &st.form
+	if f.scheduleOK {
+		tr := f.schedule
+		st.picker = newSchedulePicker(&tr, time.Now())
+	}
+}
+
 func (m *OS) botFormKey(msg tea.KeyPressMsg) tea.Cmd {
 	st := &m.bots
 	f := &st.form
@@ -577,10 +593,7 @@ func (m *OS) botFormKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "enter":
 		if field.kind == botFieldSchedule {
-			if f.scheduleOK {
-				tr := f.schedule
-				st.picker = newSchedulePicker(&tr, time.Now())
-			}
+			m.openSchedulePicker()
 			return nil
 		}
 		if f.cursor == len(f.fields)-1 {

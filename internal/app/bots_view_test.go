@@ -21,9 +21,11 @@ const botsViewRuns = `{"runs":[{"run_id":"r2","bot_id":"alpha-bot","trigger":"in
 type botsViewFake struct {
 	rows     []string
 	listHits int
+	verbs    []string
 }
 
 func (f *botsViewFake) call(verb string, _ map[string]any, _ time.Duration) (json.RawMessage, error) {
+	f.verbs = append(f.verbs, verb)
 	switch verb {
 	case "list-bots":
 		f.listHits++
@@ -112,7 +114,7 @@ func TestBotsViewClickSelects(t *testing.T) {
 	m.OverlayHits = []overlayPanelHit{{Kind: "bots", OriginY: top, Geo: overlay.Geometry{Width: w, Height: h}}}
 	g := botViewGeometry(w, h)
 	disp := botDisplayRows(m.bots.rows, m.botFleetTwoLine(g))
-	y := g.colTop
+	y := g.listTop
 	rowY := -1
 	for _, r := range disp {
 		if r.botIndex == 1 {
@@ -188,5 +190,224 @@ func TestBotsViewWidthSafety(t *testing.T) {
 				t.Fatalf("width %d line %d is %d cells:\n%s", w, i, got, ansi.Strip(line))
 			}
 		}
+	}
+}
+
+func TestBotsFormSheet(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	if m.bots.mode != botModeForm {
+		t.Fatalf("n should open form, mode=%v", m.bots.mode)
+	}
+	text := botsViewText(m)
+	for _, want := range []string{"New bot", "Template", "Runtime", "tui", "Schedule", "Save bot", "esc"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("form sheet missing %q:\n%s", want, text)
+		}
+	}
+	row, _ := m.selectedBot()
+	m.openBotEditForm(row)
+	text = botsViewText(m)
+	if !strings.Contains(text, "Edit bot alpha-bot") {
+		t.Fatalf("edit sheet missing title:\n%s", text)
+	}
+	fake2 := &botsViewFake{}
+	narrow := newBotsViewOS(t, 70, 24, fake2)
+	narrow.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	s, _, _, _ := narrow.renderBotsView()
+	text = ansi.Strip(s)
+	ti, ri := strings.Index(text, "Template"), strings.Index(text, "Runtime")
+	if ti < 0 || ri < 0 || ti > ri {
+		t.Fatalf("narrow sheet order Template(%d) before Runtime(%d):\n%s", ti, ri, text)
+	}
+	for i, field := range narrow.bots.form.fields {
+		if field.key == "schedule" {
+			narrow.bots.form.cursor = i
+		}
+	}
+	text = botsViewText(narrow)
+	ri, si := strings.Index(text, "Runtime"), strings.Index(text, "Schedule")
+	if ri < 0 || si < 0 || ri > si {
+		t.Fatalf("narrow sheet order Runtime(%d) before Schedule(%d) after scroll:\n%s", ri, si, text)
+	}
+	for i, line := range strings.Split(s, "\n") {
+		if got := ansi.StringWidth(ansi.Strip(line)); got > 70 {
+			t.Fatalf("narrow width line %d is %d cells:\n%s", i, got, ansi.Strip(line))
+		}
+	}
+}
+
+func TestBotsFormSheetClicks(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	_, top, w, h := m.renderBotsView()
+	m.OverlayHits = []overlayPanelHit{{Kind: "bots", OriginY: top, Geo: overlay.Geometry{Width: w, Height: h}}}
+	findHit := func(action string) botSheetHit {
+		for i := len(m.bots.sheetHits) - 1; i >= 0; i-- {
+			if m.bots.sheetHits[i].action == action {
+				return m.bots.sheetHits[i]
+			}
+		}
+		t.Fatalf("no sheet hit %q in %v", action, m.bots.sheetHits)
+		return botSheetHit{}
+	}
+	sh := findHit("chip:runtime:acp")
+	if _, handled := m.BotsClick(sh.x0, top+sh.y0); !handled {
+		t.Fatal("runtime chip click not handled")
+	}
+	for _, field := range m.bots.form.fields {
+		if field.key == "runtime" && field.options[field.choice] != "acp" {
+			t.Fatalf("chip click should choose acp, choice=%d", field.choice)
+		}
+	}
+	m.bots.form.idLine.Set("click-bot")
+	sh = findHit("save")
+	if _, handled := m.BotsClick(sh.x0, top+sh.y0); !handled {
+		t.Fatal("save click not handled")
+	}
+	found := false
+	for _, v := range fake.verbs {
+		if v == "create-bot" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("save click should call create-bot, verbs=%v", fake.verbs)
+	}
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	m.renderBotsView()
+	sh = findHit("cancel")
+	if _, handled := m.BotsClick(sh.x0, top+sh.y0); !handled {
+		t.Fatal("cancel click not handled")
+	}
+	if m.bots.mode != botModeList {
+		t.Fatalf("cancel click should return to list, mode=%v", m.bots.mode)
+	}
+}
+
+func TestBotsPickerSheet(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	for i, field := range m.bots.form.fields {
+		if field.key == "schedule" {
+			m.bots.form.cursor = i
+		}
+	}
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.bots.picker == nil {
+		t.Fatal("enter on schedule should open picker")
+	}
+	text := botsViewText(m)
+	for _, want := range []string{"Schedule", "Manual", "Interval"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("picker sheet missing %q:\n%s", want, text)
+		}
+	}
+	m.bots.picker.mode = scheduleInterval
+	if text = botsViewText(m); !strings.Contains(text, "Every") {
+		t.Fatalf("interval picker missing Every:\n%s", text)
+	}
+	m.bots.picker.mode = scheduleCron
+	if text = botsViewText(m); !strings.Contains(text, "Days") {
+		t.Fatalf("cron picker missing Days:\n%s", text)
+	}
+	m.bots.picker.mode = scheduleOnce
+	if text = botsViewText(m); !strings.Contains(text, "Date") {
+		t.Fatalf("once picker missing calendar label:\n%s", text)
+	}
+	m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.bots.picker != nil {
+		t.Fatal("esc should close picker")
+	}
+	if m.bots.mode != botModeForm {
+		t.Fatalf("esc from picker should stay in form, mode=%v", m.bots.mode)
+	}
+}
+
+func TestBotsSheetWidthSafety(t *testing.T) {
+	for _, w := range []int{40, 79, 80, 120, 170} {
+		fake := &botsViewFake{}
+		m := newBotsViewOS(t, w, 40, fake)
+		m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+		s, _, _, _ := m.renderBotsView()
+		for i, line := range strings.Split(s, "\n") {
+			if got := ansi.StringWidth(ansi.Strip(line)); got > w {
+				t.Fatalf("form width %d line %d is %d cells:\n%s", w, i, got, ansi.Strip(line))
+			}
+		}
+		for i, field := range m.bots.form.fields {
+			if field.key == "schedule" {
+				m.bots.form.cursor = i
+			}
+		}
+		m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if m.bots.picker == nil {
+			t.Fatalf("width %d picker should open", w)
+		}
+		s, _, _, _ = m.renderBotsView()
+		for i, line := range strings.Split(s, "\n") {
+			if got := ansi.StringWidth(ansi.Strip(line)); got > w {
+				t.Fatalf("picker width %d line %d is %d cells:\n%s", w, i, got, ansi.Strip(line))
+			}
+		}
+	}
+}
+
+func TestBotsSheetButtonsClearPicker(t *testing.T) {
+	fake := &botsViewFake{}
+	m := newBotsViewOS(t, 140, 40, fake)
+	openPicker := func() {
+		m.BotsOverlayKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+		for i, field := range m.bots.form.fields {
+			if field.key == "schedule" {
+				m.bots.form.cursor = i
+			}
+		}
+		m.BotsOverlayKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if m.bots.picker == nil {
+			t.Fatal("picker should open")
+		}
+		_, top, w, h := m.renderBotsView()
+		m.OverlayHits = []overlayPanelHit{{Kind: "bots", OriginY: top, Geo: overlay.Geometry{Width: w, Height: h}}}
+	}
+	clickHit := func(action string) {
+		t.Helper()
+		for i := len(m.bots.sheetHits) - 1; i >= 0; i-- {
+			sh := m.bots.sheetHits[i]
+			if sh.action == action {
+				top := m.OverlayHits[0].OriginY
+				if _, handled := m.BotsClick(sh.x0, top+sh.y0); !handled {
+					t.Fatalf("%s click not handled", action)
+				}
+				return
+			}
+		}
+		t.Fatalf("no sheet hit %q", action)
+	}
+	openPicker()
+	clickHit("cancel")
+	if m.bots.picker != nil {
+		t.Fatal("cancel under picker should clear picker")
+	}
+	if m.bots.mode != botModeList {
+		t.Fatalf("cancel under picker should return to list, mode=%v", m.bots.mode)
+	}
+	openPicker()
+	m.bots.form.idLine.Set("click-bot")
+	clickHit("save")
+	if m.bots.picker != nil {
+		t.Fatal("save under picker should clear picker")
+	}
+	found := false
+	for _, v := range fake.verbs {
+		if v == "create-bot" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("save under picker should submit, verbs=%v", fake.verbs)
 	}
 }
