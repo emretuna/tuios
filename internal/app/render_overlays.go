@@ -168,8 +168,16 @@ func (m *OS) renderOverlays() []*lipgloss.Layer {
 	}
 
 	if m.ShowBots {
-		content, geo, rows := m.renderBots()
-		layers = m.placeOverlayPanel(layers, "bots", content, geo, rows)
+		if m.bots.picker == nil && m.bots.mode == botModeList {
+			if content, y, w, h := m.renderBotsView(); content != "" {
+				z := m.overlayZ("bots")
+				m.OverlayHits = append(m.OverlayHits, overlayPanelHit{Kind: "bots", OriginY: y, Z: z, Geo: overlay.Geometry{Width: w, Height: h}})
+				layers = append(layers, lipgloss.NewLayer(content).X(0).Y(y).Z(z).ID("bots"))
+			}
+		} else {
+			content, geo, rows := m.renderBots()
+			layers = m.placeOverlayPanel(layers, "bots", content, geo, rows)
+		}
 	}
 
 	if m.themeEditor.open {

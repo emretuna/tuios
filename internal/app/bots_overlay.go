@@ -16,7 +16,6 @@ type botMode int
 const (
 	botModeList botMode = iota
 	botModeForm
-	botModeLogs
 )
 
 type botRow struct {
@@ -28,6 +27,13 @@ type botRow struct {
 	running    int
 	nextRunAt  int64
 }
+
+type botRegion int
+
+const (
+	botRegionList botRegion = iota
+	botRegionDetail
+)
 
 type botsOverlayState struct {
 	rows          []botRow
@@ -41,6 +47,15 @@ type botsOverlayState struct {
 	confirmDelete bool
 	err           string
 	picker        *schedulePicker
+	region        botRegion
+	detailOpen    bool
+	listScroll    int
+	runsScroll    int
+	runsTop       int
+	viewActive    bool
+	canvas        ckCanvas
+	clickAt       time.Time
+	clickKey      string
 }
 
 type botFieldKind int
@@ -86,7 +101,15 @@ func (m *OS) OpenBots() {
 	m.bots.confirmDelete = false
 	m.bots.picker = nil
 	m.bots.form = botForm{}
+	m.bots.region = botRegionList
+	m.bots.detailOpen = false
+	m.bots.listScroll = 0
+	m.bots.runsScroll = 0
+	m.bots.runsTop = -1
 	m.fetchBots()
+	if row, ok := m.selectedBot(); ok {
+		m.fetchBotLogs(row.manifest.ID)
+	}
 	if len(m.bots.templates) == 0 {
 		m.fetchBotTemplates()
 	}
@@ -116,6 +139,10 @@ func (m *OS) botVerbCall(verb string, params map[string]any) ([]byte, error) {
 }
 
 func (m *OS) fetchBots() {
+	selID := ""
+	if row, ok := m.selectedBot(); ok {
+		selID = row.manifest.ID
+	}
 	raw, err := m.botVerbCall("list-bots", map[string]any{})
 	if err != nil {
 		m.bots.err = err.Error()
@@ -135,8 +162,20 @@ func (m *OS) fetchBots() {
 			state: w.State, running: w.Running, nextRunAt: w.NextRunAt,
 		})
 	}
-	if m.bots.cursor >= len(m.bots.rows) {
-		m.bots.cursor = max(len(m.bots.rows)-1, 0)
+	if selID != "" {
+		found := false
+		for i, row := range m.bots.rows {
+			if row.manifest.ID == selID {
+				m.bots.cursor = i
+				found = true
+				break
+			}
+		}
+		if !found {
+			m.bots.cursor = min(max(m.bots.cursor, 0), max(len(m.bots.rows)-1, 0))
+		}
+	} else if m.bots.cursor < 0 || m.bots.cursor >= len(m.bots.rows) {
+		m.bots.cursor = min(max(m.bots.cursor, 0), max(len(m.bots.rows)-1, 0))
 	}
 }
 
@@ -176,6 +215,25 @@ func botRowStatus(row botRow) string {
 	return "idle"
 }
 
+type BotsRefreshMsg struct{}
+
+func (m *OS) refreshBotsLive() {
+	st := &m.bots
+	if !m.ShowBots || st.mode != botModeList || st.picker != nil {
+		return
+	}
+	selID := ""
+	if row, ok := m.selectedBot(); ok {
+		selID = row.manifest.ID
+	}
+	m.fetchBots()
+	if selID != "" {
+		if row, ok := m.selectedBot(); ok && row.manifest.ID == selID {
+			m.fetchBotLogs(selID)
+		}
+	}
+}
+
 // BotsOverlayKey handles one key in the Bots overlay.
 func (m *OS) BotsOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 	st := &m.bots
@@ -191,21 +249,8 @@ func (m *OS) BotsOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
-	switch st.mode {
-	case botModeForm:
-		return m.botFormKey(msg)
-	case botModeLogs:
-		return m.botLogsKey(msg)
-	default:
-		return m.botListKey(msg)
-	}
-}
-
-func (m *OS) botListKey(msg tea.KeyPressMsg) tea.Cmd {
-	st := &m.bots
-	key := msg.String()
-	if st.confirmDelete {
-		switch key {
+	if st.mode == botModeList && st.confirmDelete {
+		switch msg.String() {
 		case "y":
 			row, ok := m.selectedBot()
 			st.confirmDelete = false
@@ -221,32 +266,55 @@ func (m *OS) botListKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if st.mode == botModeForm {
+		return m.botFormKey(msg)
+	}
+	narrow := m.GetRenderWidth() < botOneColumn
+	if narrow && st.detailOpen {
+		return m.botDetailKey(msg)
+	}
+	if !narrow && st.region == botRegionDetail {
+		return m.botDetailKey(msg)
+	}
+	return m.botListKey(msg)
+}
+
+func (m *OS) botListKey(msg tea.KeyPressMsg) tea.Cmd {
+	st := &m.bots
+	key := msg.String()
+	narrow := m.GetRenderWidth() < botOneColumn
 	switch key {
 	case "esc":
 		m.CloseBots()
 	case "j", "down":
 		if st.cursor < len(st.rows)-1 {
 			st.cursor++
+			m.afterBotSelectionChange()
 		}
 	case "k", "up":
 		if st.cursor > 0 {
 			st.cursor--
+			m.afterBotSelectionChange()
 		}
 	case "enter":
 		if row, ok := m.selectedBot(); ok {
-			m.openBotEditForm(row)
+			if narrow {
+				st.detailOpen = true
+			} else {
+				m.openBotEditForm(row)
+			}
+		}
+	case "tab":
+		if !narrow {
+			if row, ok := m.selectedBot(); ok && st.logsFor != row.manifest.ID {
+				m.fetchBotLogs(row.manifest.ID)
+			}
+			st.region = botRegionDetail
 		}
 	case "n":
 		m.openBotNewForm()
 	case "r":
-		if row, ok := m.selectedBot(); ok {
-			if _, err := m.botVerbCall("run-bot", map[string]any{"id": row.manifest.ID}); err != nil {
-				st.err = err.Error()
-			} else {
-				st.err = ""
-				m.fetchBots()
-			}
-		}
+		m.botRunSelected()
 	case "e":
 		if row, ok := m.selectedBot(); ok {
 			verb := "enable-bot"
@@ -261,7 +329,17 @@ func (m *OS) botListKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "l":
 		if row, ok := m.selectedBot(); ok {
-			m.fetchBotLogs(row.manifest.ID)
+			if narrow {
+				if st.logsFor != row.manifest.ID {
+					m.fetchBotLogs(row.manifest.ID)
+				}
+				st.detailOpen = true
+			} else {
+				if st.logsFor != row.manifest.ID {
+					m.fetchBotLogs(row.manifest.ID)
+				}
+				st.region = botRegionDetail
+			}
 		}
 	case "d":
 		if _, ok := m.selectedBot(); ok {
@@ -296,14 +374,50 @@ func (m *OS) fetchBotLogs(botID string) {
 	st.logs = res.Runs
 	st.logsFor = botID
 	st.logsCursor = 0
-	st.mode = botModeLogs
 }
 
-func (m *OS) botLogsKey(msg tea.KeyPressMsg) tea.Cmd {
+func (m *OS) afterBotSelectionChange() {
 	st := &m.bots
+	row, ok := m.selectedBot()
+	if !ok {
+		return
+	}
+	if row.manifest.ID != st.logsFor {
+		st.runsScroll = 0
+		m.fetchBotLogs(row.manifest.ID)
+	}
+}
+
+func (m *OS) botRunSelected() {
+	st := &m.bots
+	if row, ok := m.selectedBot(); ok {
+		if _, err := m.botVerbCall("run-bot", map[string]any{"id": row.manifest.ID}); err != nil {
+			st.err = err.Error()
+		} else {
+			st.err = ""
+			m.fetchBots()
+		}
+	}
+}
+
+func (m *OS) botDetailKey(msg tea.KeyPressMsg) tea.Cmd {
+	st := &m.bots
+	narrow := m.GetRenderWidth() < botOneColumn
 	switch msg.String() {
 	case "esc":
-		st.mode = botModeList
+		if narrow {
+			st.detailOpen = false
+		} else {
+			st.region = botRegionList
+		}
+	case "tab", "shift+tab":
+		if !narrow {
+			if st.region == botRegionDetail {
+				st.region = botRegionList
+			} else {
+				st.region = botRegionDetail
+			}
+		}
 	case "j", "down":
 		if st.logsCursor < len(st.logs)-1 {
 			st.logsCursor++
@@ -313,13 +427,13 @@ func (m *OS) botLogsKey(msg tea.KeyPressMsg) tea.Cmd {
 			st.logsCursor--
 		}
 	case "enter":
-		if st.logsCursor >= 0 && st.logsCursor < len(st.logs) {
-			win := st.logs[st.logsCursor].WindowID
-			if win != "" {
-				m.CloseBots()
-				_ = m.FocusWindowByID(win)
-			}
+		m.botJumpToRun(st.logsCursor)
+	case "e":
+		if row, ok := m.selectedBot(); ok {
+			m.openBotEditForm(row)
 		}
+	case "r":
+		m.botRunSelected()
 	}
 	return nil
 }

@@ -81,6 +81,13 @@ func (m *OS) OverlayMouseClick(x, y int, right bool) (bool, tea.Cmd) {
 		}
 		return true, m.FilesClick(x, y)
 	}
+	if h.Kind == "bots" && m.bots.viewActive {
+		if right {
+			return true, nil
+		}
+		cmd, _ := m.BotsClick(x, y)
+		return true, cmd
+	}
 
 	if !right && m.draftClick(h.Kind, x, y) {
 		return true, nil

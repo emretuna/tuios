@@ -53,7 +53,7 @@ func TestBotsOverlayListCreateDelete(t *testing.T) {
 
 	f.Action("open_bots")
 	text := f.Text()
-	for _, want := range []string{"Bots", "PR Bot", "[tui]"} {
+	for _, want := range []string{"Bots", "PR Bot", "tui"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("list view missing %q:\n%s", want, text)
 		}
@@ -78,7 +78,7 @@ func TestBotsOverlayListCreateDelete(t *testing.T) {
 	}
 
 	f.Keys("d")
-	if !strings.Contains(f.Text(), "Delete bot") {
+	if !strings.Contains(f.Text(), "Delete pr-bot?") {
 		t.Fatalf("delete confirm not shown:\n%s", f.Text())
 	}
 	f.Keys("y")

@@ -274,6 +274,11 @@ func inboxWatchOnce(ctx context.Context, dial inboxDial, out chan<- tea.Msg) (bo
 			types = append(types, session.EventTaskDispatch)
 		}
 	}
+	if ok, _ := probeVerb(func(verb string, params map[string]any) ([]byte, error) {
+		return client.CallWithTimeout(verb, params, 5*time.Second)
+	}, "list-bots"); ok {
+		types = append(types, session.EventBotRun, session.EventBotChanged)
+	}
 	if _, err := client.CallWithTimeout("subscribe", map[string]any{
 		"types":     types,
 		"after_seq": listing.Seq,
@@ -289,6 +294,7 @@ func inboxWatchOnce(ctx context.Context, dial inboxDial, out chan<- tea.Msg) (bo
 		ev     InboxEvent
 		gap    bool
 		relist bool
+		bots   bool
 		err    error
 	}
 	lines := make(chan read, 64)
@@ -325,6 +331,10 @@ func inboxWatchOnce(ctx context.Context, dial inboxDial, out chan<- tea.Msg) (bo
 				if !put(read{relist: true}) {
 					return
 				}
+			case ev.Type == session.EventBotRun || ev.Type == session.EventBotChanged:
+				if !put(read{bots: true}) {
+					return
+				}
 			case ev.Type == session.EventAttention && ev.Item != nil, ev.Task != nil, ev.Dispatch != nil:
 				if !put(read{ev: ev.InboxEvent}) {
 					return
@@ -346,7 +356,8 @@ func inboxWatchOnce(ctx context.Context, dial inboxDial, out chan<- tea.Msg) (bo
 		}
 		var batch []InboxEvent
 		relist := first.relist
-		if !relist {
+		botsRefresh := first.bots
+		if !relist && !first.bots {
 			batch = append(batch, first.ev)
 		}
 		timer := time.NewTimer(inboxBatch)
@@ -368,6 +379,9 @@ func inboxWatchOnce(ctx context.Context, dial inboxDial, out chan<- tea.Msg) (bo
 				case r.relist:
 					relist = true
 					continue
+				case r.bots:
+					botsRefresh = true
+					continue
 				}
 				batch = append(batch, r.ev)
 			case <-timer.C:
@@ -376,6 +390,9 @@ func inboxWatchOnce(ctx context.Context, dial inboxDial, out chan<- tea.Msg) (bo
 		}
 		timer.Stop()
 		if len(batch) > 0 && !inboxSend(ctx, out, InboxEventsMsg{Events: batch}) {
+			return true, ctx.Err()
+		}
+		if botsRefresh && !inboxSend(ctx, out, BotsRefreshMsg{}) {
 			return true, ctx.Err()
 		}
 		if relist {
@@ -449,6 +466,8 @@ func (m *OS) handleInboxWatch(msg inboxWatchMsg) tea.Cmd {
 		cmd = tea.Batch(m.applyInboxEvents(inner), m.foreignAgentRefreshCmd(inner.Events))
 		m.noteAgentsSeen()
 		cmd = tea.Batch(cmd, m.armInboxTypingRelease())
+	case BotsRefreshMsg:
+		m.refreshBotsLive()
 	case inboxCardsMsg:
 		m.applyBoardSnapshot(inner.InboxSnapshotMsg)
 		m.inboxChanged()
