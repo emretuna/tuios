@@ -197,6 +197,7 @@ var leaderAgentRows = []menuRow{
 	{parts: []menuPart{{"prefix_next_finished", "Newest finished"}}, desc: "Newest finished"},
 	{parts: []menuPart{{"prefix_review", "Review changes"}}, desc: "Review changes"},
 	{parts: []menuPart{{"prefix_agents_settings", "Agents settings"}}, desc: "Agents settings"},
+	{parts: []menuPart{{"open_bots", "Bots"}}, desc: "Bots"},
 }
 
 func menuSections(prefixType string, st MenuState) []menuSection {
@@ -241,10 +242,10 @@ func menuSections(prefixType string, st MenuState) []menuSection {
 		copyRow.desc = fmt.Sprintf("Multi copy (%d)/paste image/buffer", st.MultiCopy)
 		copyRow.parts[0].desc = fmt.Sprintf("Multi copy (%d)", st.MultiCopy)
 	}
-	sidebarRow := pair("Sidebar/other/spotlight", part("prefix_toggle_sidebar", "Sidebar"), part("prefix_toggle_other_rail", "Other rail"), part("toggle_spotlight", "Spotlight"))
+	sidebarRow := pair("Sidebar/spotlight", part("prefix_toggle_sidebar", "Sidebar"), part("toggle_spotlight", "Spotlight"))
 	if st.Spotlight {
-		sidebarRow.desc = "Sidebar/other/spotlight off"
-		sidebarRow.parts[2].desc = "Spotlight off"
+		sidebarRow.desc = "Sidebar/spotlight off"
+		sidebarRow.parts[1].desc = "Spotlight off"
 	}
 	modes.rows = append(modes.rows,
 		copyRow,
