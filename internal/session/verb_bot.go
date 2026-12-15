@@ -15,6 +15,7 @@ type botListRow struct {
 
 func botVerbs() map[string]verbEntry {
 	idParam := verbParam{Name: "id", Type: "string", Required: true}
+	humanNonceParam := verbParam{Name: "human_nonce", Type: "string"}
 	botRow := []verbParam{{Name: "bot", Type: "object"}}
 	runtimeParam := verbParam{Name: "runtime_mode", Type: "string", Accepted: bots.RuntimeModes}
 	isolationParam := verbParam{Name: "isolation", Type: "string", Accepted: bots.IsolationModes}
@@ -50,6 +51,7 @@ func botVerbs() map[string]verbEntry {
 		{Name: "max_consecutive_failures", Type: "int"},
 		{Name: "soul", Type: "string"},
 		{Name: "memory", Type: "string"},
+		humanNonceParam,
 	}
 	updateParams := []verbParam{
 		idParam,
@@ -79,6 +81,7 @@ func botVerbs() map[string]verbEntry {
 		{Name: "max_consecutive_failures", Type: "int"},
 		{Name: "soul", Type: "string"},
 		{Name: "memory", Type: "string"},
+		humanNonceParam,
 	}
 	return map[string]verbEntry{
 		"list-bots": {
@@ -112,7 +115,7 @@ func botVerbs() map[string]verbEntry {
 		},
 		"delete-bot": {
 			scope: scopeDeny, link: needWrite,
-			params: []verbParam{idParam},
+			params: []verbParam{idParam, humanNonceParam},
 			returns: []verbParam{
 				{Name: "id", Type: "string"},
 				{Name: "deleted", Type: "bool"},
@@ -121,13 +124,13 @@ func botVerbs() map[string]verbEntry {
 		},
 		"enable-bot": {
 			scope: scopeDeny, link: needWrite,
-			params:  []verbParam{idParam},
+			params:  []verbParam{idParam, humanNonceParam},
 			returns: botRow,
 			handler: (*Daemon).verbEnableBot,
 		},
 		"disable-bot": {
 			scope: scopeDeny, link: needWrite,
-			params:  []verbParam{idParam},
+			params:  []verbParam{idParam, humanNonceParam},
 			returns: botRow,
 			handler: (*Daemon).verbDisableBot,
 		},
@@ -137,6 +140,7 @@ func botVerbs() map[string]verbEntry {
 				idParam,
 				{Name: "prompt", Type: "string"},
 				{Name: "cwd", Type: "string"},
+				humanNonceParam,
 			},
 			returns: []verbParam{
 				{Name: "run_id", Type: "string"},
@@ -152,6 +156,7 @@ func botVerbs() map[string]verbEntry {
 			params: []verbParam{
 				idParam,
 				{Name: "run_id", Type: "string"},
+				humanNonceParam,
 			},
 			returns: []verbParam{
 				{Name: "bot_id", Type: "string"},
@@ -177,6 +182,16 @@ func (d *Daemon) botManagerOrError() (*botManager, *verbError) {
 		return nil, newVerbError(ErrVerbInternal, "bots are not configured for this daemon (no config path)")
 	}
 	return d.bots, nil
+}
+
+func (d *Daemon) checkBotHumanNonce(nonce string, cs *connState) *verbError {
+	if nonce != "" && !d.humanNonceHeld(nonce, cs) {
+		return hintedVerbError(ErrVerbNotHuman, "human_nonce is not held by a client attached right now", &VerbHint{
+			Param:  "human_nonce",
+			Detail: "Nothing was changed. Only a client attached right now can send its nonce, by passing the nonce its attach reply carried. An agent never can.",
+		})
+	}
+	return nil
 }
 
 func (m *botManager) botRow(rec bots.BotRecord) botListRow {
@@ -278,6 +293,7 @@ type botWriteParams struct {
 	MaxConsecutiveFailures int               `json:"max_consecutive_failures"`
 	Soul                   string            `json:"soul"`
 	Memory                 string            `json:"memory"`
+	HumanNonce             string            `json:"human_nonce"`
 }
 
 func applyBotExtraFields(man *bots.BotManifest, p botWriteParams) {
@@ -331,6 +347,9 @@ func (d *Daemon) verbCreateBot(cs *connState, params json.RawMessage) (any, *ver
 	}
 	var p botWriteParams
 	if verr := decodeParams(params, &p); verr != nil {
+		return nil, verr
+	}
+	if verr := d.checkBotHumanNonce(p.HumanNonce, cs); verr != nil {
 		return nil, verr
 	}
 	if p.ID == "" {
@@ -404,6 +423,9 @@ func (d *Daemon) verbUpdateBot(cs *connState, params json.RawMessage) (any, *ver
 	}
 	var p botWriteParams
 	if verr := decodeParams(params, &p); verr != nil {
+		return nil, verr
+	}
+	if verr := d.checkBotHumanNonce(p.HumanNonce, cs); verr != nil {
 		return nil, verr
 	}
 	if p.ID == "" {
@@ -514,9 +536,13 @@ func (d *Daemon) verbDeleteBot(cs *connState, params json.RawMessage) (any, *ver
 		return nil, verr
 	}
 	var p struct {
-		ID string `json:"id"`
+		ID         string `json:"id"`
+		HumanNonce string `json:"human_nonce"`
 	}
 	if verr := decodeParams(params, &p); verr != nil {
+		return nil, verr
+	}
+	if verr := d.checkBotHumanNonce(p.HumanNonce, cs); verr != nil {
 		return nil, verr
 	}
 	if p.ID == "" {
@@ -544,9 +570,13 @@ func (d *Daemon) verbSetBotEnabled(cs *connState, params json.RawMessage, enable
 		return nil, verr
 	}
 	var p struct {
-		ID string `json:"id"`
+		ID         string `json:"id"`
+		HumanNonce string `json:"human_nonce"`
 	}
 	if verr := decodeParams(params, &p); verr != nil {
+		return nil, verr
+	}
+	if verr := d.checkBotHumanNonce(p.HumanNonce, cs); verr != nil {
 		return nil, verr
 	}
 	if p.ID == "" {
@@ -594,11 +624,15 @@ func (d *Daemon) verbRunBot(cs *connState, params json.RawMessage) (any, *verbEr
 		return nil, verr
 	}
 	var p struct {
-		ID     string `json:"id"`
-		Prompt string `json:"prompt"`
-		Cwd    string `json:"cwd"`
+		ID         string `json:"id"`
+		Prompt     string `json:"prompt"`
+		Cwd        string `json:"cwd"`
+		HumanNonce string `json:"human_nonce"`
 	}
 	if verr := decodeParams(params, &p); verr != nil {
+		return nil, verr
+	}
+	if verr := d.checkBotHumanNonce(p.HumanNonce, cs); verr != nil {
 		return nil, verr
 	}
 	if p.ID == "" {
@@ -617,10 +651,14 @@ func (d *Daemon) verbStopBotRun(cs *connState, params json.RawMessage) (any, *ve
 		return nil, verr
 	}
 	var p struct {
-		ID    string `json:"id"`
-		RunID string `json:"run_id"`
+		ID         string `json:"id"`
+		RunID      string `json:"run_id"`
+		HumanNonce string `json:"human_nonce"`
 	}
 	if verr := decodeParams(params, &p); verr != nil {
+		return nil, verr
+	}
+	if verr := d.checkBotHumanNonce(p.HumanNonce, cs); verr != nil {
 		return nil, verr
 	}
 	if p.ID == "" {

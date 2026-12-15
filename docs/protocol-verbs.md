@@ -1219,6 +1219,7 @@ Create a bot in the config bots folder. With template, the bot is instantiated f
 | `max_consecutive_failures` | int |  |  | Failures in a row before the bot auto-pauses. Default 3. |
 | `soul` | string |  |  | The SOUL.md contents. Empty uses the template soul or a default. |
 | `memory` | string |  |  | The MEMORY.md contents. Empty uses the template memory or a default. |
+| `human_nonce` | string |  |  | The nonce the daemon issued in an attach reply, for a client attached now over the same kind of connection. The guios cockpit sends its own. |
 
 | Result field | Type | Description |
 |---|---|---|
@@ -1302,6 +1303,7 @@ Stop the bot's active runs, drop its queued runs and remove its config and state
 | Param | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `id` | string | yes |  | The bot id. |
+| `human_nonce` | string |  |  | The nonce the daemon issued in an attach reply, for a client attached now over the same kind of connection. The guios cockpit sends its own. |
 
 | Result field | Type | Description |
 |---|---|---|
@@ -1395,6 +1397,7 @@ Disable a bot so scheduled and event triggers no longer fire. Needs the admin gr
 | Param | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `id` | string | yes |  | The bot id. |
+| `human_nonce` | string |  |  | The nonce the daemon issued in an attach reply, for a client attached now over the same kind of connection. The guios cockpit sends its own. |
 
 | Result field | Type | Description |
 |---|---|---|
@@ -1491,6 +1494,7 @@ Enable a bot and clear its auto-pause. Needs the admin grant.
 | Param | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `id` | string | yes |  | The bot id. |
+| `human_nonce` | string |  |  | The nonce the daemon issued in an attach reply, for a client attached now over the same kind of connection. The guios cockpit sends its own. |
 
 | Result field | Type | Description |
 |---|---|---|
@@ -5073,6 +5077,7 @@ Start one run of a bot now. A manual run fires even when the bot is disabled, au
 | `id` | string | yes |  | The bot id. |
 | `prompt` | string |  |  | Replace the manifest task for this run only. |
 | `cwd` | string |  |  | Start this run in this folder instead of the manifest cwd. |
+| `human_nonce` | string |  |  | The nonce the daemon issued in an attach reply, for a client attached now over the same kind of connection. The guios cockpit sends its own. |
 
 | Result field | Type | Description |
 |---|---|---|
@@ -6366,6 +6371,7 @@ Stop the bot's active run, or the named run, and finish it as stopped. Needs the
 |---|---|---|---|---|
 | `id` | string | yes |  | The bot id. |
 | `run_id` | string |  |  | The run to stop. Empty stops the bot's latest active run. |
+| `human_nonce` | string |  |  | The nonce the daemon issued in an attach reply, for a client attached now over the same kind of connection. The guios cockpit sends its own. |
 
 | Result field | Type | Description |
 |---|---|---|
@@ -7123,6 +7129,7 @@ Patch a bot's manifest fields. Only fields present in the params change; soul an
 | `max_consecutive_failures` | int |  |  | Failures in a row before the bot auto-pauses. |
 | `soul` | string |  |  | Replace SOUL.md with this text. |
 | `memory` | string |  |  | Replace MEMORY.md with this text. |
+| `human_nonce` | string |  |  | The nonce the daemon issued in an attach reply, for a client attached now over the same kind of connection. The guios cockpit sends its own. |
 
 | Result field | Type | Description |
 |---|---|---|

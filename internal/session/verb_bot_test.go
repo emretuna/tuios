@@ -139,3 +139,64 @@ func TestBotPluginGrants(t *testing.T) {
 		t.Fatalf("admin plugin create-bot refused: %v", verr)
 	}
 }
+
+// TestBotVerbsHumanNonce covers the guios cockpit client, which adds its
+// attach nonce to human bot verbs: the daemon must accept the parameter,
+// refuse a nonce no attached client holds, and proceed when none is sent
+// (the CLI sends none).
+func TestBotVerbsHumanNonce(t *testing.T) {
+	d, sp, _ := startBotTestDaemon(t)
+	c := dialVerb(t, sp)
+	result(t, callVerb(t, c, "create-bot", map[string]any{
+		"id": "pr-bot", "template": "pr-review",
+		"args": map[string]any{"base_branch": "main"}, "schedule": "manual",
+	}))
+
+	resp := callVerb(t, c, "run-bot", map[string]any{"id": "pr-bot", "human_nonce": "bogus"})
+	if errCode(t, resp) != ErrVerbNotHuman {
+		t.Fatalf("run-bot with a bogus nonce: code = %v, want %q (%v)", errCode(t, resp), ErrVerbNotHuman, resp)
+	}
+	if msg := resp["error"].(map[string]any)["message"]; strings.Contains(msg.(string), "has no parameter") {
+		t.Fatalf("run-bot with a bogus nonce was schema-rejected: %v", resp)
+	}
+
+	run := result(t, callVerb(t, c, "run-bot", map[string]any{"id": "pr-bot", "human_nonce": ""}))
+	if run["status"] != "running" {
+		t.Fatalf("run-bot with an empty nonce = %v", run)
+	}
+	d.bots.handleEvent(streamEvent{Type: EventAgentState, Session: "bots", Window: run["window_id"].(string), State: "working"})
+	d.bots.handleEvent(streamEvent{Type: EventAgentState, Session: "bots", Window: run["window_id"].(string), State: "idle"})
+
+	makeSessionWithWindow(t, d, "cockpit")
+	nonce := attachTUI(t, sp, "cockpit").HumanNonce()
+	if len(nonce) != 2*humanNonceBytes {
+		t.Fatalf("attach carried nonce %q, want %d hex characters", nonce, 2*humanNonceBytes)
+	}
+	run2 := result(t, callVerb(t, c, "run-bot", map[string]any{"id": "pr-bot", "human_nonce": nonce}))
+	if run2["status"] != "running" || run2["run_id"] == run["run_id"] {
+		t.Fatalf("run-bot with the held nonce = %v", run2)
+	}
+
+	for verb, params := range map[string]map[string]any{
+		"stop-bot-run": {"id": "pr-bot"},
+		"enable-bot":   {"id": "pr-bot"},
+		"disable-bot":  {"id": "pr-bot"},
+		"update-bot":   {"id": "pr-bot", "name": "nope"},
+		"delete-bot":   {"id": "pr-bot"},
+		"create-bot":   {"id": "pr2", "agent": "claude"},
+	} {
+		params["human_nonce"] = "bogus"
+		if resp := callVerb(t, c, verb, params); errCode(t, resp) != ErrVerbNotHuman {
+			t.Fatalf("%s with a bogus nonce: code = %v, want %q (%v)", verb, errCode(t, resp), ErrVerbNotHuman, resp)
+		}
+	}
+
+	dis := result(t, callVerb(t, c, "disable-bot", map[string]any{"id": "pr-bot", "human_nonce": nonce}))
+	if dis["bot"].(map[string]any)["manifest"].(map[string]any)["enabled"] != false {
+		t.Fatalf("disable-bot with the held nonce = %v", dis)
+	}
+	del := result(t, callVerb(t, c, "delete-bot", map[string]any{"id": "pr-bot", "human_nonce": nonce}))
+	if del["deleted"] != true {
+		t.Fatalf("delete-bot with the held nonce = %v", del)
+	}
+}
