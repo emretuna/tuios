@@ -341,3 +341,64 @@ func TestBotFailedLaunchesAutoPause(t *testing.T) {
 		t.Fatal("three failed launches should auto-pause")
 	}
 }
+
+func latestRun(t *testing.T, store *bots.Store, botID string) bots.RunRecord {
+	t.Helper()
+	runs, err := store.ListRuns(botID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) == 0 {
+		t.Fatal("no runs recorded")
+	}
+	return runs[0]
+}
+
+func TestBotRegistrationRaceWorkingThenExitBeforeLaunchReturns(t *testing.T) {
+	_, m, store, _ := newBotTestManager(t, botManagerConfig{})
+	man := makeBot(t, store, nil)
+	m.startAgent = func(d *Daemon, cs *connState, params json.RawMessage) (any, *verbError) {
+		m.handleEvent(streamEvent{Type: EventAgentState, Session: "bots", Window: "w1", State: "working"})
+		m.handleEvent(streamEvent{Type: EventWindowExit, Session: "bots", Window: "w1"})
+		return map[string]any{"window_id": "w1", "session": "bots"}, nil
+	}
+	if _, verr := m.startRun(botRunRequest{botID: man.ID, trigger: "manual"}); verr != nil {
+		t.Fatal(verr)
+	}
+	if got := latestRun(t, store, man.ID); got.Status != bots.RunStatusDone {
+		t.Fatalf("status = %q (error %q), want done", got.Status, got.Error)
+	}
+}
+
+func TestBotRegistrationRaceExitOnlyBeforeLaunchReturns(t *testing.T) {
+	_, m, store, _ := newBotTestManager(t, botManagerConfig{})
+	man := makeBot(t, store, nil)
+	m.startAgent = func(d *Daemon, cs *connState, params json.RawMessage) (any, *verbError) {
+		m.handleEvent(streamEvent{Type: EventWindowExit, Session: "bots", Window: "w1"})
+		return map[string]any{"window_id": "w1", "session": "bots"}, nil
+	}
+	if _, verr := m.startRun(botRunRequest{botID: man.ID, trigger: "manual"}); verr != nil {
+		t.Fatal(verr)
+	}
+	got := latestRun(t, store, man.ID)
+	if got.Status != bots.RunStatusErrored {
+		t.Fatalf("status = %q, want errored", got.Status)
+	}
+	if !strings.Contains(got.Error, "pane closed before the agent started") {
+		t.Fatalf("error = %q, want pane-closed message", got.Error)
+	}
+}
+
+func TestBotNeedsInputCountsAsWorking(t *testing.T) {
+	_, m, store, fl := newBotTestManager(t, botManagerConfig{})
+	fl.window = "w1"
+	man := makeBot(t, store, nil)
+	if _, verr := m.startRun(botRunRequest{botID: man.ID, trigger: "manual"}); verr != nil {
+		t.Fatal(verr)
+	}
+	finishRunViaEvent(m, "w1", "needs_input")
+	finishRunViaEvent(m, "w1", "done")
+	if got := latestRun(t, store, man.ID); got.Status != bots.RunStatusDone {
+		t.Fatalf("status = %q, want done (needs_input must set sawWorking)", got.Status)
+	}
+}

@@ -54,16 +54,23 @@ type botRun struct {
 	done       bool
 }
 
+const (
+	maxBufferedEventWindows    = 32
+	maxBufferedEventsPerWindow = 32
+)
+
 type botManager struct {
 	d     *Daemon
 	store *bots.Store
 	cfg   botManagerConfig
 
-	mu       sync.Mutex
-	runs     map[string]*botRun
-	byWindow map[string]string
-	pending  []botRunRequest
-	started  bool
+	mu            sync.Mutex
+	runs          map[string]*botRun
+	byWindow      map[string]string
+	pending       []botRunRequest
+	pendingEvents map[string][]streamEvent
+	pendingOrder  []string
+	started       bool
 
 	wg       sync.WaitGroup
 	done     chan struct{}
@@ -81,7 +88,8 @@ func newBotManager(d *Daemon, store *bots.Store, cfg botManagerConfig) *botManag
 	m := &botManager{
 		d: d, store: store, cfg: cfg,
 		runs: map[string]*botRun{}, byWindow: map[string]string{},
-		done: make(chan struct{}), now: time.Now,
+		pendingEvents: map[string][]streamEvent{},
+		done:          make(chan struct{}), now: time.Now,
 		startAgent: (*Daemon).verbStartAgent,
 	}
 	if d.attention != nil {
@@ -468,6 +476,11 @@ func (m *botManager) startRun(req botRunRequest) (botRunStart, *verbError) {
 	_ = m.store.WriteState(man.ID, st)
 	m.publishBotRun(rr, bots.RunStatusRunning)
 	m.fireHook(hooks.AfterBotRunStarted, run, bots.RunStatusRunning)
+	if windowID != "" {
+		for _, ev := range m.drainBufferedEvents(windowID) {
+			m.handleRunEvent(run, ev)
+		}
+	}
 	return botRunStart{RunID: runID, BotID: man.ID, Session: session, WindowID: windowID, Status: "running"}, nil
 }
 
@@ -547,6 +560,7 @@ func (m *botManager) finish(run *botRun, status, summary string) {
 	delete(m.runs, run.rec.RunID)
 	if run.rec.WindowID != "" {
 		delete(m.byWindow, run.rec.WindowID)
+		m.dropBufferedEventsLocked(run.rec.WindowID)
 	}
 	m.mu.Unlock()
 
@@ -643,6 +657,84 @@ func (m *botManager) StopRun(botID, runID string) error {
 	return nil
 }
 
+func isLifecycleEvent(ev streamEvent) bool {
+	switch ev.Type {
+	case EventAgentState, EventWindowClosed, EventWindowExit:
+		return true
+	}
+	return false
+}
+
+func (m *botManager) bufferEventLocked(ev streamEvent) {
+	if m.pendingEvents == nil {
+		m.pendingEvents = map[string][]streamEvent{}
+	}
+	if _, ok := m.pendingEvents[ev.Window]; !ok {
+		if len(m.pendingOrder) >= maxBufferedEventWindows && len(m.pendingOrder) > 0 {
+			oldest := m.pendingOrder[0]
+			m.pendingOrder = m.pendingOrder[1:]
+			delete(m.pendingEvents, oldest)
+		}
+		m.pendingOrder = append(m.pendingOrder, ev.Window)
+	}
+	buf := append(m.pendingEvents[ev.Window], ev)
+	if len(buf) > maxBufferedEventsPerWindow {
+		buf = append([]streamEvent(nil), buf[len(buf)-maxBufferedEventsPerWindow:]...)
+	}
+	m.pendingEvents[ev.Window] = buf
+}
+
+func (m *botManager) dropBufferedEventsLocked(window string) {
+	if _, ok := m.pendingEvents[window]; !ok {
+		return
+	}
+	delete(m.pendingEvents, window)
+	m.pendingOrder = slices.DeleteFunc(m.pendingOrder, func(w string) bool { return w == window })
+}
+
+func (m *botManager) drainBufferedEvents(window string) []streamEvent {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	evs := m.pendingEvents[window]
+	m.dropBufferedEventsLocked(window)
+	return evs
+}
+
+func (m *botManager) handleRunEvent(run *botRun, ev streamEvent) bool {
+	switch ev.Type {
+	case EventAgentState:
+		st := ev.State
+		switch {
+		case st == "errored" || AgentState(st) == AgentStateErrored:
+			m.finish(run, bots.RunStatusErrored, firstNonEmpty(ev.Body, ev.Title, "agent errored"))
+			return true
+		case st == "working" || st == "needs_input":
+			m.mu.Lock()
+			run.sawWorking = true
+			m.mu.Unlock()
+		case agentStateFinishes(AgentState(st)):
+			m.mu.Lock()
+			saw := run.sawWorking
+			m.mu.Unlock()
+			if saw {
+				m.finish(run, bots.RunStatusDone, firstNonEmpty(ev.Body, ev.Title))
+				return true
+			}
+		}
+	case EventWindowClosed, EventWindowExit:
+		m.mu.Lock()
+		saw := run.sawWorking
+		m.mu.Unlock()
+		if saw {
+			m.finish(run, bots.RunStatusDone, "")
+		} else {
+			m.finish(run, bots.RunStatusErrored, "pane closed before the agent started")
+		}
+		return true
+	}
+	return false
+}
+
 func (m *botManager) handleEvent(ev streamEvent) {
 	if ev.Window != "" {
 		m.mu.Lock()
@@ -650,39 +742,12 @@ func (m *botManager) handleEvent(ev streamEvent) {
 		if rid := m.byWindow[ev.Window]; rid != "" {
 			run = m.runs[rid]
 		}
+		if run == nil && isLifecycleEvent(ev) {
+			m.bufferEventLocked(ev)
+		}
 		m.mu.Unlock()
-		if run != nil {
-			switch ev.Type {
-			case EventAgentState:
-				st := ev.State
-				switch {
-				case st == "errored" || AgentState(st) == AgentStateErrored:
-					m.finish(run, bots.RunStatusErrored, firstNonEmpty(ev.Body, ev.Title, "agent errored"))
-					return
-				case st == "working" || st == "needs-input":
-					m.mu.Lock()
-					run.sawWorking = true
-					m.mu.Unlock()
-				case agentStateFinishes(AgentState(st)):
-					m.mu.Lock()
-					saw := run.sawWorking
-					m.mu.Unlock()
-					if saw {
-						m.finish(run, bots.RunStatusDone, firstNonEmpty(ev.Body, ev.Title))
-						return
-					}
-				}
-			case EventWindowClosed, EventWindowExit:
-				m.mu.Lock()
-				saw := run.sawWorking
-				m.mu.Unlock()
-				if saw {
-					m.finish(run, bots.RunStatusDone, "")
-				} else {
-					m.finish(run, bots.RunStatusErrored, "pane closed before the agent started")
-				}
-				return
-			}
+		if run != nil && m.handleRunEvent(run, ev) {
+			return
 		}
 	}
 	if ev.Type == EventBotRun || ev.Type == EventBotChanged {
