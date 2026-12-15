@@ -89,6 +89,7 @@ type GlyphSet struct {
 	SectionAgents    string `json:"section_agents,omitempty"`
 	SectionFiles     string `json:"section_files,omitempty"`
 	SectionGit       string `json:"section_git,omitempty"`
+	SectionBots      string `json:"section_bots,omitempty"`
 	Attention        string `json:"attention,omitempty"` // "this one wants a human"
 	Bullet           string `json:"bullet,omitempty"`    // a resting row
 	Add              string `json:"add,omitempty"`       // the new-thing control
@@ -155,7 +156,7 @@ var builtinGlyphSets = map[string]*GlyphSet{
 		Rule: "─", ArrowLeft: "‹", ArrowRight: "›",
 		Focus: "▎", Attention: "▎", Bullet: "·", Marker: "›",
 		SectionSessions: "◆", SectionTerminals: "▸", SectionAgents: "●",
-		SectionFiles: "▤", SectionGit: "±",
+		SectionFiles: "▤", SectionGit: "±", SectionBots: "⚙",
 		Add: "+", Collapse: "«", Expand: "»",
 		TreeBranch: "├─ ", TreeLast: "└─ ",
 		FoldOpen: "▾", FoldShut: "▸",
@@ -314,6 +315,7 @@ var glyphRoles = []glyphRole{
 	{"section_agents", func(g *GlyphSet) *string { return &g.SectionAgents }, 1},
 	{"section_files", func(g *GlyphSet) *string { return &g.SectionFiles }, 1},
 	{"section_git", func(g *GlyphSet) *string { return &g.SectionGit }, 1},
+	{"section_bots", func(g *GlyphSet) *string { return &g.SectionBots }, 1},
 	{"attention", func(g *GlyphSet) *string { return &g.Attention }, 1},
 	{"bullet", func(g *GlyphSet) *string { return &g.Bullet }, 1},
 	{"add", func(g *GlyphSet) *string { return &g.Add }, 1},

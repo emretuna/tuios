@@ -22,6 +22,7 @@ var sidebarSectionByName = map[string]sidebarSection{
 	config.SidebarSectionCustom: sidebarSectionCustom,
 	config.SidebarSectionPane:   sidebarSectionPane,
 	"projects":                  sidebarSectionProjects,
+	"bots":                      sidebarSectionBots,
 }
 
 var sidebarSectionFloors = [sidebarSectionCount]int{
@@ -33,6 +34,7 @@ var sidebarSectionFloors = [sidebarSectionCount]int{
 	sidebarSectionCustom:    2,
 	sidebarSectionPane:      3,
 	sidebarSectionProjects:  2,
+	sidebarSectionBots:      2,
 }
 
 var (

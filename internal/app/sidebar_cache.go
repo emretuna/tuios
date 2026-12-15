@@ -212,6 +212,17 @@ func (m *OS) sidebarSignature() uint64 {
 	mixI(m.SidebarScroll[sidebarSectionGit])
 	mixU(m.gitView.gen)
 	mixI(m.SidebarScroll[sidebarSectionProjects])
+	mixI(m.SidebarScroll[sidebarSectionBots])
+	mixI(len(m.bots.rows))
+	for _, row := range m.bots.rows {
+		mixS(row.manifest.ID)
+		mixS(row.manifest.Name)
+		mixB(row.manifest.Enabled)
+		mixI(row.running)
+		mixB(row.state.AutoPaused)
+		mixU(uint64(row.nextRunAt))
+		mixS(row.state.LastStatus)
+	}
 	mixU(m.projects.gen)
 	if sidebarLayoutHas(sidebarSectionProjects, &m.Settings) {
 		for _, w := range m.Windows {

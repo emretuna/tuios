@@ -154,6 +154,8 @@ func (s *Settings) GetRailSectionIcon(section string) string {
 		role, nerd = func(g *theme.GlyphSet) string { return g.SectionTerminals }, fa.Terminal.String()
 	case "agents":
 		role, nerd = func(g *theme.GlyphSet) string { return g.SectionAgents }, fa.Robot.String()
+	case "bots":
+		role, nerd = func(g *theme.GlyphSet) string { return g.SectionBots }, fa.Cog.String()
 	case "files":
 		role, nerd = func(g *theme.GlyphSet) string { return g.SectionFiles }, fa.Folder.String()
 	case "git":

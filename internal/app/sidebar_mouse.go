@@ -345,6 +345,8 @@ func (m *OS) sidebarClick(x, y int, right bool) bool {
 		m.sidebarFocusWindow(hit)
 	case sidebarRowProject:
 		m.SidebarToggleProjectCollapsed(hit.WindowID)
+	case sidebarRowBot:
+		m.OpenBotsAt(hit.WindowID)
 	case sidebarRowAgentFilter:
 		m.SidebarCycleAgentsFilter()
 	case sidebarRowAgentSort:
@@ -551,6 +553,8 @@ func (m *OS) sidebarActivateRow(hit sidebarRowHit) {
 		m.SidebarToggleSubagents(hit.SessionID, hit.WindowID)
 	case sidebarRowAgentKin:
 		m.SidebarToggleKin(hit.SessionID, hit.WindowID)
+	case sidebarRowBot:
+		m.OpenBotsAt(hit.WindowID)
 	case sidebarRowNewSession:
 		m.SidebarNewSessionHere()
 	case sidebarRowNewWindow:
@@ -858,7 +862,7 @@ func (m *OS) openSidebarContextMenu(hit sidebarRowHit, x, y int) {
 	}
 
 	switch hit.Kind {
-	case sidebarRowCustomLink:
+	case sidebarRowCustomLink, sidebarRowBot:
 		m.openRailSettingsMenu(x, y)
 		return
 	case sidebarRowHost:

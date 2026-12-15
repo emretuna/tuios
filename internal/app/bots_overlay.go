@@ -127,6 +127,17 @@ func (m *OS) OpenBots() {
 	}
 }
 
+func (m *OS) OpenBotsAt(id string) {
+	m.OpenBots()
+	for i, row := range m.bots.rows {
+		if row.manifest.ID == id {
+			m.bots.cursor = i
+			break
+		}
+	}
+	m.afterBotSelectionChange()
+}
+
 // CloseBots hides the Bots manager.
 func (m *OS) CloseBots() {
 	m.ShowBots = false
@@ -230,7 +241,10 @@ type BotsRefreshMsg struct{}
 
 func (m *OS) refreshBotsLive() {
 	st := &m.bots
-	if !m.ShowBots || st.mode != botModeList {
+	if st.mode != botModeList {
+		return
+	}
+	if !m.ShowBots && !sidebarLayoutHas(sidebarSectionBots, &m.Settings) {
 		return
 	}
 	selID := ""

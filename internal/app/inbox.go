@@ -460,6 +460,9 @@ func (m *OS) handleInboxWatch(msg inboxWatchMsg) tea.Cmd {
 	switch inner := msg.msg.(type) {
 	case InboxSnapshotMsg:
 		m.applyInboxSnapshot(inner)
+		if sidebarLayoutHas(sidebarSectionBots, &m.Settings) {
+			m.fetchBots()
+		}
 		m.noteAgentsSeen()
 		cmd = m.armInboxTypingRelease()
 	case InboxEventsMsg:

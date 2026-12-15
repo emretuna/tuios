@@ -56,6 +56,7 @@ const (
 	sidebarRowCustomLink
 	sidebarRowProject
 	sidebarRowProjectPane
+	sidebarRowBot
 )
 
 func sidebarAddGlyph(s *config.Settings) string { return s.GetRailAddGlyph() }
@@ -136,6 +137,7 @@ const (
 	sidebarSectionCustom
 	sidebarSectionPane
 	sidebarSectionProjects
+	sidebarSectionBots
 	sidebarSectionCount
 )
 
@@ -1025,6 +1027,13 @@ func (m *OS) sidebarPanelLinesForTree(tree sessiontree.Tree) ([]string, int) {
 
 	gitRows := m.gitRows()
 	projectRows := m.sidebarProjectRows(sessions)
+	nB := 0
+	if sidebarLayoutHas(sidebarSectionBots, &m.Settings) {
+		nB = len(m.bots.rows)
+		if nB == 0 {
+			nB = 1
+		}
+	}
 	filesRows := len(files)
 	if filesRows == 0 && m.filesSectionEnabled() {
 		filesRows = 1
@@ -1055,6 +1064,7 @@ func (m *OS) sidebarPanelLinesForTree(tree sessiontree.Tree) ([]string, int) {
 		sidebarSectionCustom:    nC,
 		sidebarSectionPane:      nP,
 		sidebarSectionProjects:  len(projectRows),
+		sidebarSectionBots:      nB,
 	}
 	pinned := sidebarSectionCount
 	if sidebarLayoutPins(plans) {
@@ -1063,7 +1073,7 @@ func (m *OS) sidebarPanelLinesForTree(tree sessiontree.Tree) ([]string, int) {
 	plans = m.sidebarApplySplit(plans, pinned)
 
 	agentRowH := 1
-	rowH := [sidebarSectionCount]int{1, 1, agentRowH, 1, 1, 1, 1, 1}
+	rowH := [sidebarSectionCount]int{sidebarSectionSessions: 1, sidebarSectionTerminals: 1, sidebarSectionAgents: agentRowH, sidebarSectionFiles: 1, sidebarSectionGit: 1, sidebarSectionCustom: 1, sidebarSectionPane: 1, sidebarSectionProjects: 1, sidebarSectionBots: 1}
 
 	planRows := make([]int, len(plans))
 	planRowH := make([]int, len(plans))
@@ -1565,6 +1575,44 @@ func (m *OS) sidebarPanelLinesForTree(tree sessiontree.Tree) ([]string, int) {
 		}
 	}
 
+	drawBots := func() {
+		lines = append(lines, compose(sidebarHeaderRowRuled("bots", "", cw, pal, &m.Settings)))
+		if len(m.bots.rows) == 0 {
+			return
+		}
+		for i := range count[sidebarSectionBots] {
+			idx := start[sidebarSectionBots] + i
+			if idx >= len(m.bots.rows) {
+				break
+			}
+			row := m.bots.rows[idx]
+			id := row.manifest.ID
+			st := m.railRowState(idx == hoverRow[sidebarSectionBots], isCursor(sidebarRowBot, "", id))
+			recordHit(sidebarRowBot, "", id, -1, 1)
+			rowBg := sidebarRowBg(st, pal)
+			status := botRowStatus(row)
+			ink := pal.FgDim
+			if st.lit() {
+				ink = pal.Fg
+			}
+			name := sidebarStyle(rowBg, ink).Render(overlay.Truncate(printableTitle(firstNonEmptyStr(row.manifest.Name, id)), sidebarNameAvail(cw, lipgloss.Width(status))))
+			glyphState := "idle"
+			switch botGroupOf(row) {
+			case "Running":
+				glyphState = "working"
+			case "Paused":
+				glyphState = "limit_reached"
+			}
+			glyph := sidebarGlyph(glyphState, false, 0, rowBg, pal, &m.Settings)
+			right := sidebarStyle(rowBg, pal.FgMute).Render(status)
+			gutter := sidebarGutter(false, "", rowBg, pal, &m.Settings)
+			lines = append(lines, compose(st.mark(pal, sidebarComposeGroupRow(0, gutter, glyph, name, right, cw, rowBg))))
+		}
+		if h := hidden[sidebarSectionBots]; h > 0 {
+			lines = append(lines, overflowRow(h, 0))
+		}
+	}
+
 	drawCustom := func() {
 		lines = append(lines, compose(sidebarHeaderRowRuled(m.railCustomTitle(), "", cw, pal, &m.Settings)))
 		if len(customRows) == 0 {
@@ -1717,6 +1765,7 @@ func (m *OS) sidebarPanelLinesForTree(tree sessiontree.Tree) ([]string, int) {
 		sidebarSectionCustom:    drawCustom,
 		sidebarSectionPane:      drawPane,
 		sidebarSectionProjects:  drawProjects,
+		sidebarSectionBots:      drawBots,
 	}
 	drawnAt := 0
 	for i, p := range plans {
@@ -2060,6 +2109,12 @@ func (m *OS) sidebarCursorIndex(target sidebarNavRow, sessions []sessiontree.Nod
 			if r.Header && target.Kind == sidebarRowProject && r.Key == target.WindowID ||
 				!r.Header && target.Kind == sidebarRowProjectPane && r.Pane.SessionID == target.SessionID && r.Pane.WindowID == target.WindowID {
 				return sidebarSectionProjects, i, true
+			}
+		}
+	case sidebarRowBot:
+		for i, row := range m.bots.rows {
+			if row.manifest.ID == target.WindowID {
+				return sidebarSectionBots, i, true
 			}
 		}
 	case sidebarRowAgent:
