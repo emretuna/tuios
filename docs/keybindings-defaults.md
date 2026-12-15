@@ -734,6 +734,7 @@ Run `tuios keybinds list` to see the keys that your config sets.
 | `alt+down` | `focus_down` | Focus the pane below |
 | `alt+up` | `focus_up` | Focus the pane above |
 | `ctrl+alt+a` | `gui_agent_artifacts` | Show what the selected agent has shown, such as a TML form |
+| `ctrl+alt+shift+b` | `gui_bots` | Open the Bots manager |
 | `alt+shift+b` | `gui_browser` | Open a browser pane |
 | `ctrl+shift+c` | `gui_copy` | Copy the selection |
 | `ctrl+shift+x` | `gui_copy_mode` | Start copy mode in the pane |
