@@ -330,6 +330,7 @@ var EventTypes = []string{
 	"hold-changed",
 	"worktree-removed",
 	"theme",
+	"bot-run", "bot-changed",
 }
 
 var defaultEventTypes = []string{

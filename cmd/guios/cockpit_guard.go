@@ -153,6 +153,7 @@ func (a *App) keysOwned() bool {
 	ck := &a.ck
 	switch {
 	case ck.spawn != nil && ck.spawn.open,
+		ck.bots.sheet != nil && ck.bots.sheet.open,
 		ck.cmp != nil,
 		a.pal.open,
 		a.nav.open,
@@ -179,6 +180,9 @@ func (a *App) ownedKeys(el ui.Element) bool {
 	}
 	if el.Shortcut(0, ui.KeyEscape) && a.ck.spawn != nil && a.ck.spawn.open {
 		a.spawnClose()
+	}
+	if el.Shortcut(0, ui.KeyEscape) && a.ck.bots.sheet != nil && a.ck.bots.sheet.open {
+		a.botCloseSheet()
 	}
 	return true
 }

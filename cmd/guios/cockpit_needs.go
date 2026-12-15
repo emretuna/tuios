@@ -135,4 +135,5 @@ const (
 	viewAgents = iota
 	viewBoard
 	viewMail
+	viewBots
 )

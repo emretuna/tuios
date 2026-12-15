@@ -107,6 +107,7 @@ func noteFor(it daemonclient.AttentionItem, p notePolicy) (noteSpec, bool) {
 	if name == "" {
 		name = it.Session
 	}
+	name = botBadge(it) + name
 	summary := flat(it.Summary)
 	if tool, target, ok := ckAsk(summary); ok && tool != "" && target != "" {
 		summary = tool + ": " + target

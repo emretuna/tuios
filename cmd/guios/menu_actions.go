@@ -30,6 +30,7 @@ var menuActions = []menuAction{
 	{id: "conversation.resume", menu: "Session"},
 	{id: "session.attention", menu: "Session"},
 	{id: "agents.toggle", menu: "Session"},
+	{id: "bots.toggle", menu: "Session"},
 	{id: "agents.new", menu: "Session"},
 	{id: "machine.keepAwake", menu: "Session"},
 	{id: "machine.forwards", menu: "Session"},

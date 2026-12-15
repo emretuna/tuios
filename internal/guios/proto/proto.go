@@ -97,6 +97,13 @@ type DaemonEvent struct {
 	// PluginUI is a plugin-ui event's body: the native plugins that wait
 	// for approval and their dock cells, or one notice of a plugin.
 	PluginUI json.RawMessage `json:"plugin_ui,omitempty"`
+	// BotID, BotRunID and BotStatus name a bot or its run on a
+	// bot-run/bot-changed event.
+	BotID     string `json:"bot_id,omitempty"`
+	BotRunID  string `json:"bot_run_id,omitempty"`
+	BotStatus string `json:"bot_status,omitempty"`
+	// Body is a bot run's summary or error (bot-run events).
+	Body string `json:"body,omitempty"`
 }
 
 // TMLChange is one change of a TML surface, as the daemon's tml-surface

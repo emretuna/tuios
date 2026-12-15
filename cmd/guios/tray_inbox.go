@@ -601,22 +601,22 @@ func (a *App) popRow(c *ui.Context, t popTokens, e popEntry, selected bool) {
 func popLine(it daemonclient.AttentionItem) string {
 	s := flat(it.Summary)
 	if tool, target, ok := ckAsk(s); ok && tool != "" && target != "" {
-		return tool + ": " + target
+		return botBadge(it) + tool + ": " + target
 	}
-	return s
+	return botBadge(it) + s
 }
 
 func popTitle(it daemonclient.AttentionItem) (title, target string) {
 	if tool, rest, ok := ckAsk(it.Summary); ok && tool != "" {
-		return locales.PopAllowTool(tool), flat(rest)
+		return botBadge(it) + locales.PopAllowTool(tool), flat(rest)
 	}
 	switch it.Kind {
 	case daemonclient.AttentionPlan:
-		return locales.PopApprovePlan(), flat(it.Summary)
+		return botBadge(it) + locales.PopApprovePlan(), flat(it.Summary)
 	case daemonclient.AttentionApproval:
-		return locales.PopAllowThis(), flat(it.Summary)
+		return botBadge(it) + locales.PopAllowThis(), flat(it.Summary)
 	}
-	return flat(it.Summary), ""
+	return botBadge(it) + flat(it.Summary), ""
 }
 
 func popButton(c *ui.Context, t popTokens, key, label, keys string, primary bool) bool {

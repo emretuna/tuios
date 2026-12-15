@@ -152,6 +152,7 @@ type cockpit struct {
 	threads map[string]*ckThread
 	reply   ckReply
 	tabs    ckTabs
+	bots    ckBots
 
 	spawn, spawnDraft *spawnSheet
 	spawnGen          uint64
@@ -229,6 +230,9 @@ func (a *App) cockpitEvent(ev *proto.DaemonEvent) {
 		a.ckMailChanged(ev)
 	case "task-claimed", "task-finished", "task-changed":
 		a.ckTasksChanged()
+		return
+	case "bot-run", "bot-changed":
+		a.ckBotsChanged(ev)
 		return
 	case "agent-activity":
 		return

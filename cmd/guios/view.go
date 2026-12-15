@@ -229,6 +229,7 @@ func (a *App) view(c *ui.Context) {
 	a.dropStalePromptToasts(c)
 	toastsAt(c, a.toastBox())
 	a.spawnView(c, pal)
+	a.botSheetView(c, pal)
 	a.compareView(c, pal)
 	a.paletteView(c, pal)
 	a.navigatorView(c, pal)

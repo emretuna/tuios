@@ -116,6 +116,9 @@ func (a *App) cockpitCard(c *ui.Context, pal *palette, bar ui.TitleBar, shown fl
 				a.cockpitFleet(c, pal, 0, false)
 				a.humanMailView(c, pal)
 				return
+			case viewBots:
+				a.botsView(c, pal, shown)
+				return
 			}
 			if empty {
 				a.cockpitFleet(c, pal, 0, true)
@@ -230,6 +233,7 @@ func (a *App) cockpitHeader(c *ui.Context, pal *palette, bar ui.TitleBar, shown 
 			}
 			a.ckViewButton(c, pal, viewBoard, locales.CockpitTabBoard(), 0, locales.CockpitShowBoard())
 			a.ckViewButton(c, pal, viewMail, locales.CockpitTabMail(), a.ck.mailNeeds(), locales.CockpitShowMail())
+			a.ckViewButton(c, pal, viewBots, locales.CockpitTabBots(), botRunningCount(a.ck.bots.rows), locales.CockpitShowBots())
 		})
 		ui.Spacer(c)
 		er := ui.Row(c.Key("ck-head-end")).Gap(sp3).AlignItems(ui.Center).Shrink(0)
@@ -441,6 +445,26 @@ func (a *App) ckMore(c *ui.Context, pal *palette, r ckRow) {
 }
 
 func ckLine2(ag client.Agent, it *daemonclient.AttentionItem) (verb, rest string) {
+	verb, rest = ckLine2Base(ag, it)
+	if it != nil && it.BotID != "" {
+		badge := "[bot:" + it.BotID + "] "
+		if verb != "" {
+			verb = badge + verb
+		} else {
+			rest = badge + rest
+		}
+	}
+	return verb, rest
+}
+
+func botBadge(it daemonclient.AttentionItem) string {
+	if it.BotID != "" {
+		return "[bot:" + it.BotID + "] "
+	}
+	return ""
+}
+
+func ckLine2Base(ag client.Agent, it *daemonclient.AttentionItem) (verb, rest string) {
 	if it != nil {
 		s := it.Summary
 		switch it.Kind {
@@ -1068,7 +1092,7 @@ func (a *App) ckAllHints(hint func(k, what string)) {
 
 func (a *App) agentsRow(c *ui.Context, pal *palette) {
 	waiting := a.needsCount()
-	on := a.ck.open
+	on := a.ck.open && a.ck.view == viewAgents
 	row := ui.Row(c.Key("agents-row")).Height(rowH).Padding(0, 10, 0, rowInset).Gap(10).AlignItems(ui.Center).Radius(rRow).
 		Label(locales.ActionAgents()).Cursor(ui.CursorPointer)
 	if pal.dark {

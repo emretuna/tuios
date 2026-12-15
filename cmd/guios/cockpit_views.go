@@ -21,6 +21,9 @@ func (a *App) ckSetView(v int) {
 	case viewMail:
 		a.fetchMail()
 		ck.focusView = true
+	case viewBots:
+		a.fetchBots()
+		ck.focusView = true
 	default:
 		ck.fleetFocus.Focus()
 	}
@@ -31,6 +34,13 @@ func (a *App) openMailView() {
 		a.toggleCockpit()
 	}
 	a.ckSetView(viewMail)
+}
+
+func (a *App) openBotsView() {
+	if !a.ck.open {
+		a.toggleCockpit()
+	}
+	a.ckSetView(viewBots)
 }
 
 func (ck *cockpit) mailNeeds() int {

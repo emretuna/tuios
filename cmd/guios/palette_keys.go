@@ -66,6 +66,7 @@ var keyRows = []keyRow{
 	{action: "prefix_file_search", kero: "files.toggle"},
 	{action: "prefix_review", kero: "changes.toggle"},
 	{action: "prefix_inbox", kero: "agents.toggle"},
+	{action: "open_bots", kero: "bots.toggle"},
 	{action: "prefix_next_attention", kero: "session.attention"},
 	{action: "prefix_toggle_sidebar", kero: "sidebar.toggle"},
 	{action: "new_workspace", kero: "workspace.new"},

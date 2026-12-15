@@ -55,6 +55,7 @@ var GUIActionDescriptions = map[string]string{
 	"gui_learn_tour":           "Start a short tour of the guios keys",
 	"gui_learn_tutor":          "Open the tuios tutor in a popup",
 	"gui_celebrate":            "Celebrate: a burst of confetti over the pane",
+	"gui_bots":                 "Open the Bots manager",
 }
 
 // GUIMenuIDs maps each id of a guios menu command to the action it runs. The
@@ -66,7 +67,7 @@ var GUIMenuIDs = func() map[string]string {
 		"session.new": "new_session", "session.newHome": "gui_new_session_home", "session.newWorktree": "new_worktree",
 		"project.open": "gui_open_project", "host.add": "add_machine", "palette.open": "command_palette",
 		"conversation.resume": "gui_resume_conversation", "session.attention": "prefix_next_attention",
-		"agents.toggle": "gui_inbox", "agents.new": "new_agent", "session.next": "next_session",
+		"agents.toggle": "gui_inbox", "bots.toggle": "gui_bots", "agents.new": "new_agent", "session.next": "next_session",
 		"session.previous": "prev_session", "session.rename": "rename_session", "pane.restart": "gui_restart_pane",
 		"pane.close": "close_window", "session.close": "prefix_close_session",
 		"find.open": "gui_find", "find.next": "gui_find_next", "find.previous": "gui_find_prev",
@@ -130,6 +131,7 @@ func getDefaultGUIKeybinds() map[string][]string {
 		"gui_toggle_changes":       mac("cmd+alt+g", "ctrl+shift+g"),
 		"gui_toggle_files":         mac("cmd+alt+e", "ctrl+alt+e"),
 		"gui_inbox":                {"mod+shift+a"},
+		"gui_bots":                 mac("cmd+alt+shift+b", "ctrl+alt+shift+b"),
 		"prefix_next_attention":    mac("cmd+j", "ctrl+shift+j"),
 		"gui_switcher":             {"ctrl+tab"},
 		"gui_switcher_back":        {"ctrl+shift+tab"},

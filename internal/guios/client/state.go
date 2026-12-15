@@ -428,6 +428,7 @@ func (k *stateKeeper) watch() {
 		"option-set",
 		"tml-surface",
 		"plugin-ui",
+		"bot-run", "bot-changed",
 	}); err != nil {
 		k.c.end()
 		return
@@ -440,16 +441,19 @@ func (k *stateKeeper) watch() {
 			return
 		}
 		var ev struct {
-			Type    string           `json:"type"`
-			Session string           `json:"session"`
-			Window  string           `json:"window"`
-			Title   string           `json:"title"`
-			Body    string           `json:"body"`
-			Message string           `json:"message"`
-			Key     string           `json:"key"`
-			Value   string           `json:"value"`
-			TML     *proto.TMLChange `json:"tml_surface"`
-			Plugin  json.RawMessage  `json:"plugin_ui"`
+			Type      string           `json:"type"`
+			Session   string           `json:"session"`
+			Window    string           `json:"window"`
+			Title     string           `json:"title"`
+			Body      string           `json:"body"`
+			Message   string           `json:"message"`
+			Key       string           `json:"key"`
+			Value     string           `json:"value"`
+			TML       *proto.TMLChange `json:"tml_surface"`
+			Plugin    json.RawMessage  `json:"plugin_ui"`
+			BotID     string           `json:"bot_id"`
+			BotRunID  string           `json:"bot_run_id"`
+			BotStatus string           `json:"bot_status"`
 		}
 		_ = jsonx.Unmarshal(line, &ev)
 		if ev.Type == "plugin-ui" {
@@ -468,6 +472,10 @@ func (k *stateKeeper) watch() {
 			if slices.Contains(ThemeOptions, ev.Key) {
 				k.c.emit(proto.Message{Event: "daemon", Daemon: &proto.DaemonEvent{Type: ev.Type, Session: ev.Session, Key: ev.Key, Value: ev.Value}})
 			}
+			continue
+		}
+		if ev.Type == "bot-run" || ev.Type == "bot-changed" {
+			k.c.emit(proto.Message{Event: "daemon", Daemon: &proto.DaemonEvent{Type: ev.Type, Session: ev.Session, Window: ev.Window, BotID: ev.BotID, BotRunID: ev.BotRunID, BotStatus: ev.BotStatus, Body: ev.Body}})
 			continue
 		}
 		debugf("event %s: %s", k.c.host, ev.Type)

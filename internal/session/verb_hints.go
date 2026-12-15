@@ -50,7 +50,7 @@ var (
 		EventAgentActivity, EventTranscript, EventTransfer, EventTransferProgress, EventTransferFile,
 		EventDaemonUpgraded,
 		EventTML, EventTMLSurface, EventTaskClaimed, EventTaskFinished, EventTaskChanged, EventTaskDispatch, EventFanVerdict, EventOptionSet,
-		EventKeepAwake, EventWorktreeRemoved, EventTheme, EventHoldChanged, EventPluginUI,
+		EventKeepAwake, EventWorktreeRemoved, EventTheme, EventHoldChanged, EventPluginUI, EventBotRun, EventBotChanged,
 	}
 	knownEventTypes = EventTypeNames
 )

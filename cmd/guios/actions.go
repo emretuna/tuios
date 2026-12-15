@@ -64,6 +64,8 @@ func (a *App) run(id string, args map[string]string) {
 		a.jumpToAttention()
 	case "agents.toggle":
 		a.toggleCockpit()
+	case "bots.toggle":
+		a.openBotsView()
 	case "machine.keepAwake":
 		a.cycleKeepAwake()
 	case "machine.forwards":
@@ -259,6 +261,7 @@ var actionTitles = map[string]func() string{
 	"conversation.resume":     locales.ActionResumeConversation,
 	"session.attention":       locales.ActionJumpToAttention,
 	"agents.toggle":           locales.ActionAgents,
+	"bots.toggle":             locales.ActionBots,
 	"machine.keepAwake":       locales.ActionKeepAwake,
 	"machine.forwards":        locales.ActionPortForwards,
 	"reply.mention":           locales.ActionReplyMention,
@@ -379,6 +382,14 @@ func (a *App) items(menu string, groups ...[]string) []*mygo.MenuItem {
 	return out
 }
 
+var sessionMenuGroups = [][]string{
+	{"session.new", "session.newHome", "session.newWorktree", "project.open", "host.add"},
+	{"palette.open", "conversation.resume", "session.attention", "agents.toggle", "agents.new", "session.next", "session.previous"},
+	{"reply.mention", "reply.preview", "agents.artifacts"},
+	{"session.rename", "session.color", "session.space", "space.rename", "pane.restart"},
+	{"popup.close", "pane.close", "session.close"},
+}
+
 func (a *App) menu() *mygo.Menu {
 	appMenu := []*mygo.MenuItem{{Role: mygo.RoleAbout}, updater.MenuItem(), mygo.Separator(), a.item("settings.open"), a.item("cli.install"),
 		mygo.Separator(), {Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(),
@@ -397,12 +408,7 @@ func (a *App) menu() *mygo.Menu {
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		kero,
-		{Label: locales.MenuSession(), Submenu: a.items("Session",
-			[]string{"session.new", "session.newHome", "session.newWorktree", "project.open", "host.add"},
-			[]string{"palette.open", "conversation.resume", "session.attention", "agents.toggle", "agents.new", "session.next", "session.previous"},
-			[]string{"reply.mention", "reply.preview", "agents.artifacts"},
-			[]string{"session.rename", "session.color", "session.space", "space.rename", "pane.restart"},
-			[]string{"popup.close", "pane.close", "session.close"})},
+		{Label: locales.MenuSession(), Submenu: a.items("Session", sessionMenuGroups...)},
 		{Role: mygo.RoleEditMenu, Submenu: append([]*mygo.MenuItem{{Role: mygo.RoleUndo}, {Role: mygo.RoleRedo}, mygo.Separator(),
 			{Role: mygo.RoleCut}, {Role: mygo.RoleCopy}, {Role: mygo.RolePaste}, {Role: mygo.RoleSelectAll}, mygo.Separator()},
 			a.items("Edit", []string{"find.open", "find.next", "find.previous"})...)},
