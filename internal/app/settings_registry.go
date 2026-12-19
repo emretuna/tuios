@@ -202,6 +202,7 @@ var settingLabels = map[string]string{
 	"appearance.sidebar.subagent_hide_finished": "Hide finished subagents after",
 	"appearance.dock_workspace_tab_format":      "Workspace tab format",
 	"appearance.zoom_size":                      "Zoom size",
+	"appearance.zoom_peek_columns":              "Zoom peek columns",
 	"appearance.animation_speed":                "Animation speed",
 	"appearance.theme_transition":               "Theme transition",
 	"appearance.theme_transition_duration":      "Theme transition time (ms)",
@@ -508,4 +509,6 @@ var settingsUIExcluded = map[string]string{
 
 	"screenshot.directory": "a write path on the server. A panel that any client can open does not show it",
 	"screenshot.font_file": "a read path on the server. A panel that any client can open does not show it",
+
+	"appearance.welcome_logo": "multi-line ASCII art. A one-line text field cannot edit it; set it in the config file",
 }

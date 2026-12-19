@@ -191,6 +191,9 @@ func (m *OS) showNotification(message, notifType, agentState string, duration ti
 	if m.crash != nil {
 		m.crashNotice = message
 	}
+	if m.railHost != nil {
+		m.railNote = message
+	}
 
 	effective, sticky := notificationLifetime(notifType, duration, &m.Settings)
 	if limit > 0 && !sticky {
@@ -251,6 +254,31 @@ func queueNotification(live []Notification, n Notification, now time.Time) []Not
 		return live
 	}
 	return append(live, n)
+}
+
+func (m *OS) lastNotificationID() string {
+	if n := len(m.Notifications); n > 0 {
+		return m.Notifications[n-1].ID
+	}
+	return ""
+}
+
+func (m *OS) sinkNotification(before string, since time.Time) {
+	n := len(m.Notifications)
+	if n < 2 || m.Notifications[n-1].ID == before {
+		return
+	}
+	last := m.Notifications[n-1]
+	i := n - 1
+	for i > 0 && m.Notifications[i-1].StartTime.After(since) {
+		i--
+	}
+	if i == n-1 {
+		return
+	}
+	copy(m.Notifications[i+1:], m.Notifications[i:n-1])
+	m.Notifications[i] = last
+	m.MarkAllDirty()
 }
 
 // ToggleLogViewer shows or hides the log overlay. Opening it lands on the

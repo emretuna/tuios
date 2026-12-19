@@ -44,6 +44,7 @@ It also has more about the verbs that need it.
 - [`connect-host`](#connect-host)
 - [`create-bot`](#create-bot)
 - [`daemon-upgrade`](#daemon-upgrade)
+- [`daemon-upgrade-check`](#daemon-upgrade-check)
 - [`delegate`](#delegate)
 - [`delete-bot`](#delete-bot)
 - [`delete-buffer`](#delete-buffer)
@@ -1252,6 +1253,26 @@ Upgrade the daemon live to another tuios binary. Every pane's process keeps runn
 
 ```json
 {"id":1,"verb":"daemon-upgrade","params":{"binary":"/usr/local/bin/tuios"}}
+```
+
+### `daemon-upgrade-check`
+
+Say what a live upgrade would do now, and change nothing. live is true when daemon-upgrade would start. When it is false, reason says why, and blocked names each pane on another machine that keeps it from starting. A client asks it before it offers an upgrade, so the person sees those panes first. Refused over a link.
+
+No params.
+
+| Result field | Type | Description |
+|---|---|---|
+| `live` | bool | True when daemon-upgrade would start now. |
+| `reason` | string | Why it would not start. Empty when live is true. |
+| `blocked` | []string | The panes that run on another machine, as session: name (id) on host. Each one keeps an upgrade from starting. |
+| `close_exited` | []string | The exited panes on another machine. An upgrade closes them. |
+| `panes` | int | How many panes the daemon holds. |
+| `from` | string | The version running now. |
+| `handoff` | int | The version of the state an upgrade would hand over. |
+
+```json
+{"id":1,"verb":"daemon-upgrade-check"}
 ```
 
 ### `delegate`
@@ -7004,15 +7025,16 @@ Make an agent token for the TRP server of this machine. An agent or a script on 
 |---|---|---|---|---|
 | `label` | string |  |  | A name for the token, for the person, at most 64 bytes. Default: token and the start of its id. |
 | `grants` | []string |  |  | Pane grants: read, write, mail, fan, respond, files, task or admin. See tuios pane-grants for what each allows. admin cannot be bound to a session or to panes. One of `read`, `write`, `mail`, `fan`, `respond`, `files`, `task`, `admin` or `none`. |
-| `streams` | []string |  |  | TRP streams the token may open: attach (a full client, needs admin), transfer (tuios cp over TRP, needs admin), forward (a port forward). Default: none. One of `attach`, `transfer` or `forward`. |
+| `streams` | []string |  |  | TRP streams the token may open: attach (a full client, needs admin), transfer (tuios cp over TRP, needs admin), forward (a port forward to the loopback of the server). Default: none. One of `attach`, `transfer` or `forward`. |
 | `session` | string |  |  | Bind the grants to this session, by name or id. Every grant but admin needs it, as the grants of a pane reach the session of the pane. read also reaches its fan group. |
 | `panes` | []string |  |  | The only panes of the session the token may type into, by name, index or id. Needs session, and write, fan or respond. |
+| `ports` | []int |  |  | The only TCP ports a forward of the token may reach, at most 16. Needs the stream forward. Without ports, forward reaches every port of the loopback, so it needs admin. |
 | `expires` | string |  | `1h` | How long the token works: 30m, 8h or 7d, from 1 minute to 30 days. |
 
 | Result field | Type | Description |
 |---|---|---|
 | `token` | string | The token: tt1_, the id, _ and the secret. Keep it secret. It is shown only here. |
-| `scopes` | []string | The scopes a TRP Welcome gives a client of the token: each grant, stream:NAME, session:ID and pane:ID. |
+| `scopes` | []string | The scopes a TRP Welcome gives a client of the token: each grant, stream:NAME, session:ID, pane:ID and port:N. |
 | `running` | bool | True when a TRP server runs on this machine. |
 | `pin` | string | The pin of the TRP server key, for the client. Absent when no server runs. |
 | `port` | int | The port of the TRP server. Absent when no server runs. |
@@ -7023,6 +7045,7 @@ Make an agent token for the TRP server of this machine. An agent or a script on 
 | `session` | string | The name of the session the token is bound to now. Absent for a token not bound to a session. |
 | `session_id` | string | The id of that session. The token follows the session by id, so a rename changes nothing. |
 | `panes` | []string | The only panes the token may type into, by window id. Absent for no such limit. |
+| `ports` | []int | The only ports a forward of the token may reach. Absent for every port, which only a token with admin may have. |
 | `created` | string | When the token was made, RFC 3339 in UTC. |
 | `expires` | string | When the token stops working, RFC 3339 in UTC. |
 
@@ -7038,7 +7061,7 @@ No params.
 
 | Result field | Type | Description |
 |---|---|---|
-| `tokens` | []object | One object per token: id, label, grants, streams, session, session_id, panes, created, expires. |
+| `tokens` | []object | One object per token: id, label, grants, streams, session, session_id, panes, ports, created, expires. |
 
 ```json
 {"id":1,"verb":"trp-token-list"}

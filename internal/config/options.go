@@ -660,6 +660,12 @@ var optionSpecs = []Option{
 		Zero:    ZeroIsDefault,
 	},
 	{
+		Path: "appearance.zoom_peek_columns", Type: OptionInt, Section: "appearance",
+		Unit:        "cells",
+		Description: "Cells of a neighbouring pane kept visible on the left and right of a zoomed pane when zoom_size is below 100. It wins over zoom_size, up to a quarter of the screen on each side. 0 keeps no peek.",
+		Min:         0, Max: ZoomPeekColumnsMax,
+	},
+	{
 		Path: "appearance.window_button_zoom", Type: OptionBool, Section: "appearance",
 		Description: "Carry the third title bar control on a tiled pane, where it toggles the zoom",
 		Default:     "true",
@@ -832,6 +838,10 @@ var optionSpecs = []Option{
 		Path: "appearance.window_chrome_background", Type: OptionString, Section: "appearance",
 		Description: "Background of pane borders, title bars, the lines between panes with shared borders and the capture marquee. Use off, theme, or a colour (#rrggbb, 0-255, a slot name or a role name). Empty follows appearance.background",
 		Accepted:    Backgrounds, Color: true,
+	},
+	{
+		Path: "appearance.welcome_logo", Type: OptionString, Section: "appearance",
+		Description: "ASCII art the empty-workspace splash shows instead of the TUIOS art. Empty keeps the built-in art",
 	},
 	{
 		Path: "appearance.dock_background", Type: OptionString, Section: "dock",

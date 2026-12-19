@@ -13,6 +13,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/Gaurav-Gosain/tuios/internal/chromekit"
 	"github.com/Gaurav-Gosain/tuios/internal/config"
+	"github.com/Gaurav-Gosain/tuios/internal/kitlook"
 	"github.com/Gaurav-Gosain/tuios/internal/overlay"
 	"github.com/Gaurav-Gosain/tuios/internal/session"
 	"github.com/Gaurav-Gosain/tuios/internal/sessiontree"
@@ -20,6 +21,8 @@ import (
 	"github.com/Gaurav-Gosain/tuios/internal/terminal"
 	"github.com/Gaurav-Gosain/tuios/internal/theme"
 	"github.com/charmbracelet/x/ansi"
+	"tuios.dev/ui"
+	"tuios.dev/ui/token"
 )
 
 const sidebarRestoredTag = session.RestoredTag
@@ -57,6 +60,7 @@ const (
 	sidebarRowProject
 	sidebarRowProjectPane
 	sidebarRowBot
+	sidebarRowCustomAction
 )
 
 func sidebarAddGlyph(s *config.Settings) string { return s.GetRailAddGlyph() }
@@ -100,16 +104,24 @@ func railCursorBg(v string, pal chromekit.Palette) color.Color {
 }
 
 func sidebarRowBg(st sidebarRowState, pal chromekit.Palette) color.Color {
+	var ks token.State
 	switch {
 	case st.Cursor && st.Focused:
 		if c := railCursorBg(st.CursorBg, pal); c != nil {
 			return c
 		}
-		return pal.Surface
-	case st.Cursor, st.Hover:
+		ks = token.Selected | token.Focused
+	case st.Cursor:
+		ks = token.Selected
+	case st.Hover:
+		ks = token.Hover
+	default:
+		return nil
+	}
+	if pal.Depth == chromekit.Depth16 {
 		return pal.RowSel
 	}
-	return nil
+	return kitlook.SlotIn(pal, "list.row", ui.Neutral, ks, pal.Canvas).Bg
 }
 
 func sidebarHeaderAdd(kind sidebarRowKind, cw, labelW int, pal chromekit.Palette, hoverX int, cursor bool, s *config.Settings, rowBg color.Color) (string, sidebarTokenSpan, bool) {
@@ -491,7 +503,7 @@ func sidebarHeaderRowRuled(label, right string, cw int, pal chromekit.Palette, s
 	headings := s.GetRailHeaderCase() == config.RailHeaderUppercase
 	style := s.GetRailHeaderStyle()
 	section := label
-	labelStyle := sidebarStyle(nil, pal.FgMute)
+	labelStyle := sidebarStyle(nil, sidebarSectionInk(pal))
 	if headings {
 		labelStyle = sidebarStyle(nil, pal.FgDim).Bold(true)
 		label = strings.ToUpper(label)
@@ -546,6 +558,13 @@ func sidebarHeaderRowRuled(label, right string, cw int, pal chromekit.Palette, s
 	}
 	row += right + " "
 	return sidebarFit(row, cw, nil)
+}
+
+func sidebarSectionInk(pal chromekit.Palette) color.Color {
+	if pal.Depth == chromekit.Depth16 {
+		return pal.FgMute
+	}
+	return kitlook.Slot(pal, "list.section", ui.Neutral, pal.Canvas).Fg
 }
 
 func sidebarHeaderCutFront(right string, rw, room int) string {
@@ -1039,7 +1058,14 @@ func (m *OS) sidebarPanelLinesForTree(tree sessiontree.Tree) ([]string, int) {
 		filesRows = 1
 	}
 	customRows := m.railCustomRows()
+	rowSet, rowSetErr, isRowSet := m.railCustomRowSet()
 	nC := len(customRows)
+	if isRowSet {
+		nC = len(rowSet)
+		if rowSetErr != "" {
+			nC = 1
+		}
+	}
 	if nC == 0 && m.railCustomEnabled() {
 		nC = 1
 	}
@@ -1615,6 +1641,39 @@ func (m *OS) sidebarPanelLinesForTree(tree sessiontree.Tree) ([]string, int) {
 
 	drawCustom := func() {
 		lines = append(lines, compose(sidebarHeaderRowRuled(m.railCustomTitle(), "", cw, pal, &m.Settings)))
+		if isRowSet {
+			if rowSetErr != "" {
+				if count[sidebarSectionCustom] > 0 {
+					lines = append(lines, compose(m.sidebarRowSetError(rowSetErr, cw, pal)))
+				}
+				return
+			}
+			if len(rowSet) == 0 {
+				if count[sidebarSectionCustom] > 0 {
+					lines = append(lines, blank)
+				}
+				return
+			}
+			for i := range count[sidebarSectionCustom] {
+				idx := start[sidebarSectionCustom] + i
+				if idx >= len(rowSet) {
+					break
+				}
+				r := rowSet[idx]
+				cursor := false
+				if r.Action.Kind != "" {
+					key := railRowActionKey(r.Action)
+					recordHit(sidebarRowCustomAction, strconv.Itoa(idx), key, -1, 1)
+					cursor = isCursor(sidebarRowCustomAction, strconv.Itoa(idx), key)
+				}
+				st := m.railRowState(idx == hoverRow[sidebarSectionCustom] && r.Action.Kind != "", cursor)
+				lines = append(lines, compose(st.mark(pal, m.sidebarRowSetRow(r, cw, pal, st))))
+			}
+			if h := hidden[sidebarSectionCustom]; h > 0 {
+				lines = append(lines, overflowRow(h, 0))
+			}
+			return
+		}
 		if len(customRows) == 0 {
 			if count[sidebarSectionCustom] > 0 {
 				lines = append(lines, blank)
@@ -2173,7 +2232,8 @@ func (m *OS) sidebarFooter(variant, cw int, pal chromekit.Palette,
 	hoverLine, hoverX int, isCursor func(sidebarRowKind) bool,
 ) ([]string, []sidebarFooterZone) {
 	stepGlyph, canStep := m.sidebarCollapseGlyph(variant)
-	if !canStep || m.railStandalone != nil {
+	standalone := m.railStandalone != nil
+	if !canStep && !standalone {
 		return nil, nil
 	}
 
@@ -2188,14 +2248,17 @@ func (m *OS) sidebarFooter(variant, cw int, pal chromekit.Palette,
 		facing = 1
 	}
 	line := 0
-	items := []placed{{sidebarFooterZone{Kind: sidebarRowCollapse, Line: line, X0: facing, X1: facing + stepW}, stepGlyph}}
+	var items []placed
+	if !standalone {
+		items = append(items, placed{sidebarFooterZone{Kind: sidebarRowCollapse, Line: line, X0: facing, X1: facing + stepW}, stepGlyph})
+	}
 
 	filesX := 1
 	if m.railEdge() == sidebarRight {
 		filesX = max(cw-1-sidebarFilesLabelW, 1)
 	}
 	filesEnd := filesX + sidebarFilesLabelW
-	if m.Settings.SidebarFilesButton && (filesEnd < facing-1 || filesX > facing+stepW) {
+	if m.Settings.SidebarFilesButton && (standalone || filesEnd < facing-1 || filesX > facing+stepW) {
 		items = append(items, placed{
 			sidebarFooterZone{Kind: sidebarRowFiles, Line: line, X0: filesX, X1: filesEnd},
 			sidebarFilesLabel,

@@ -7,8 +7,11 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/Gaurav-Gosain/tuios/internal/chromekit"
+	"github.com/Gaurav-Gosain/tuios/internal/kitlook"
 	"github.com/charmbracelet/x/ansi"
 	"tuios.dev/cellstr"
+	"tuios.dev/ui"
+	"tuios.dev/ui/kit"
 )
 
 var nerdFonts atomic.Bool
@@ -58,12 +61,10 @@ func Chip(label string, bg, fg color.Color) string {
 // 2.45:1 with no theme at all, and this badge is what the splash, every panel
 // footer and every dialog tell the user to press.
 func KeyBadge(key string, pal chromekit.Palette) string {
-	return lipgloss.NewStyle().
-		Background(pal.Card).
-		Foreground(chromekit.Readable(pal.AccentBright, pal.Card)).
-		Bold(true).
-		Padding(0, 1).
-		Render(key)
+	if !filled() {
+		return Style(nil).Foreground(chromekit.Readable(pal.AccentBright, pal.Card)).Background(pal.Card).Bold(true).Render(" " + key + " ")
+	}
+	return kitlook.Inline(pal, pal.Panel, UseNerdFonts(), kit.KbdWidth(key), func(f *ui.Frame) { kit.Kbd(f, 0, 0, key) })
 }
 
 // KeyBadges joins several key badges with a bg-colored space.
@@ -98,6 +99,13 @@ func Cycler(value string, selected bool, bg color.Color, pal chromekit.Palette) 
 // Toggle renders a boolean as an [ on ] / [ off ] control on the given row
 // background.
 func Toggle(on, selected bool, bg color.Color, pal chromekit.Palette) string {
+	if filled() {
+		if on {
+			tint := chromekit.Shown(chromekit.MixColors(pal.Success, bg, 0.78))
+			return Pill(" on ", tint, chromekit.Readable(pal.Success, tint), bg, selected)
+		}
+		return Pill(" off ", pal.Card, chromekit.ReadableAt(pal.FgDim, pal.Card, chromekit.ContrastFloor), bg, selected)
+	}
 	label := "off"
 	fg := pal.FgMute
 	if on {
@@ -118,6 +126,9 @@ func Toggle(on, selected bool, bg color.Color, pal chromekit.Palette) string {
 // degrades like DashRule does: a panel's own separator was the last unguarded
 // glyph the family drew in ASCII mode.
 func Rule(width int, bg color.Color, pal chromekit.Palette) string {
+	if filled() {
+		return Style(bg).Render(strings.Repeat(" ", max(width, 0)))
+	}
 	return Style(bg).Foreground(pal.FgMute).Render(strings.Repeat(chromekit.RuleGlyph(), max(width, 0)))
 }
 

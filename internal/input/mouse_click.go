@@ -156,9 +156,21 @@ func handleMouseClick(msg tea.MouseClickMsg, o *app.OS) (*app.OS, tea.Cmd) {
 			return o, nil
 		}
 		if name := o.DockCustomComponentAt(X, Y); name != "" {
+			if name == app.DockUpgradeDot {
+				if msg.Button == tea.MouseLeft {
+					o.OpenUpgradeOffer()
+				}
+				return o, nil
+			}
 			if name == config.DockComponentTransfers {
 				if msg.Button == tea.MouseLeft {
 					return o, o.OpenTransfers()
+				}
+				return o, nil
+			}
+			if name == config.DockComponentHelp {
+				if msg.Button == tea.MouseLeft {
+					o.ToggleHoverHelp()
 				}
 				return o, nil
 			}
@@ -276,12 +288,12 @@ func handleMouseClick(msg tea.MouseClickMsg, o *app.OS) (*app.OS, tea.Cmd) {
 		}
 	}
 
+	if clickedWindowIndex != -1 && msg.Button == tea.MouseLeft && msg.Mod == 0 && tmlPress(o, clickedWindowIndex, X, Y) {
+		return o, nil
+	}
+
 	if clickedWindowIndex != -1 && o.Mode == app.TerminalMode {
 		clickedWindow := o.Windows[clickedWindowIndex]
-		if o.DrawsTML(clickedWindow) && o.FocusedWindow != clickedWindowIndex {
-			o.FocusWindowFromClick(clickedWindowIndex, X, Y)
-			return o, nil
-		}
 		if paneTakesMouse(o, clickedWindow) {
 			termX, termY, inContent := clickedWindow.ScreenToTerminal(X, Y)
 			if inContent {
@@ -381,7 +393,7 @@ func handleMouseClick(msg tea.MouseClickMsg, o *app.OS) (*app.OS, tea.Cmd) {
 			if o.Settings.ClickToType == config.ClickToTypeDouble {
 				arm = registerClick(clickedWindow, termX, termY, o.DoubleClickWindow()) >= 2
 				if arm {
-					clickedWindow.ClickCount = 0
+					clickedWindow.Clicks.N = 0
 				}
 			}
 			if arm {

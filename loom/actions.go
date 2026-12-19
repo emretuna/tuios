@@ -61,7 +61,7 @@ func newView() *View {
 // Effect is an action that leaves the document: the host carries it out.
 type Effect struct {
 	Action string // emit, close, copy, open, pane, or link (a click on a link, for the host to confirm)
-	Name   string // emit: the event name; open: the path; pane: the verb
+	Name   string // emit: the event name; open: the path; pane: the verb; run and refresh: the state path
 	Value  any
 	// HasValue tells close(null) from close().
 	HasValue bool
@@ -72,6 +72,7 @@ type Result struct {
 	Changed []string // JSON Pointers of the state that changed
 	View    bool     // the view changed
 	Effects []Effect
+	Redraw  bool // the look changed, such as the element under the pointer
 }
 
 // NewView returns an empty view state, for a host that draws a document
@@ -209,7 +210,7 @@ func runActions(doc *tml.Node, store *tml.Store, view *View, source string, acti
 			eff := Effect{Action: a.Name}
 			valueArg := 0
 			switch a.Name {
-			case "emit", "open", "pane":
+			case "emit", "open", "pane", "refresh", "run":
 				eff.Name = a.Literal(0)
 				valueArg = 1
 			}

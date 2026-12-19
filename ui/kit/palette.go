@@ -26,6 +26,8 @@ var (
 	paletteOn      = ui.DefineSlot("palette.row.on", ui.Spec{Bg: ui.Fill, Fg: ui.Text, Tone: ui.Accent})
 	paletteFooter  = ui.DefineSlot("palette.footer", ui.Spec{Bg: ui.Rest, Fg: ui.Muted})
 	paletteEmpty   = ui.DefineSlot("palette.empty", ui.Spec{Bg: ui.Fill, Fg: ui.Muted})
+	paletteTitle   = ui.DefineSlot("palette.title", ui.Spec{Bg: ui.Fill, Fg: ui.Ink, Attrs: cell.Bold})
+	paletteTint    = ui.DefineSlot("palette.row.tint", ui.Spec{Bg: ui.Fill, Fg: ui.Text, Attrs: cell.Bold})
 )
 
 // PaletteItem is one command in a palette.
@@ -38,10 +40,19 @@ type PaletteItem struct {
 	Group int
 	// Keys are the key chips at the right edge, such as {"prefix", "t"}.
 	Keys []string
-	// Detail is faint text at the right edge, when there are no keys.
+	// Detail is faint text at the right edge, right of any keys.
 	Detail string
 	// Toggle draws a switch at the right edge, on when On is set.
 	Toggle, On bool
+	// Tint draws part of the label in a tone, such as a status glyph.
+	Tint PaletteTint
+}
+
+// PaletteTint is a run of a label drawn in a tone. At and Len are byte
+// offsets into the label. A zero Len draws nothing.
+type PaletteTint struct {
+	At, Len int
+	Tone    ui.Tone
 }
 
 // Palette is a command palette: a search field over a ranked, grouped list,
@@ -73,16 +84,44 @@ type Palette struct {
 	Rows int
 	// Hints are the footer hints. Nil means move, run, actions and close.
 	Hints []Hint
+	// Match ranks item i against the query, for a host that matches by its
+	// own words. It returns the score, pos with the byte offsets of the
+	// label's matched characters appended, and whether the item matches.
+	// Nil ranks by the words of the label.
+	Match func(query string, i int, pos []int) (score int, out []int, ok bool)
+	// Title is bold text above the search field. Empty draws no title row.
+	Title string
+	// Empty is the message when no item matches. Empty means "No commands
+	// match.".
+	Empty string
+	// Counter writes the count at the right of the field into b. Nil writes
+	// "3 of 40". A counter that writes nothing hides the count.
+	Counter func(b []byte, shown, total int) []byte
+	// Sigil marks the row under the cursor in the icon column, for a host
+	// whose rows carry no icons. Zero draws no mark.
+	Sigil rune
+	// At is where the palette draws, for a host that places it. Zero centres
+	// it near the top of the screen over a scrim.
+	At cell.Rect
+	// Cursor says how the search field shows its caret, as on Input.
+	Cursor ui.CursorMode
+	// CursorStyle is the shape and the blink of the caret.
+	CursorStyle ui.CursorStyle
 
-	query string
-	col   behavior.Collection
-	list  behavior.List
-	rows  []paletteRow
-	seen  []bool
-	dirty bool
-	rect  cell.Rect
-	cnt   [32]byte
-	fd    fader
+	ed     behavior.TextEdit
+	blink  blink
+	query  string
+	col    behavior.Collection
+	list   behavior.List
+	rows   []paletteRow
+	seen   []bool
+	dirty  bool
+	rect   cell.Rect
+	cnt    [32]byte
+	fd     fader
+	match  func(i int, pos []int) (int, []int, bool)
+	caret  int
+	ranked string
 }
 
 type paletteRow struct {
@@ -98,9 +137,16 @@ func (p *Palette) Query() string { return p.query }
 
 // SetQuery replaces the text in the search field.
 func (p *Palette) SetQuery(q string) {
-	p.query = q
+	if q != p.ed.Value() {
+		p.ed.SetValue(q)
+	}
+	p.query = p.ed.Value()
 	p.dirty = true
 }
+
+// SetCaret draws the caret before byte at of the query, for a host that
+// edits the query itself. An at past the end draws it at the end.
+func (p *Palette) SetCaret(at int) { p.caret = at + 1 }
 
 // Refresh ranks the items again, after Items or Recent change.
 func (p *Palette) Refresh() { p.dirty = true }
@@ -123,6 +169,57 @@ func (p *Palette) Count() (shown, total int) {
 		}
 	}
 	return shown, len(p.Items)
+}
+
+// Select moves the cursor to the row of item it, when it is shown.
+func (p *Palette) Select(it int) {
+	p.sync()
+	for i, r := range p.rows {
+		if r.item == it {
+			p.list.Cursor = i
+			p.list.Clamp(len(p.rows))
+			return
+		}
+	}
+}
+
+// ItemAt is the item of the row drawn at screen row y, or -1.
+func (p *Palette) ItemAt(y int) int {
+	lr := p.list.Rect
+	if y < lr.Y || y >= lr.Y+lr.H {
+		return -1
+	}
+	first, count := p.list.Visible(len(p.rows))
+	if k := y - lr.Y; k < count {
+		return p.rows[first+k].item
+	}
+	return -1
+}
+
+func (p *Palette) inset(f *ui.Frame) cell.Rect {
+	r := p.At
+	r.Y, r.H = r.Y+1, r.H-2
+	if f.Flat() {
+		r.X, r.W = r.X+1, r.W-2
+	}
+	return r
+}
+
+// PaletteHeight is the height of a host's rect for a palette that shows
+// rows list rows, with a title when titled.
+func PaletteHeight(rows int, titled bool) int {
+	h := rows + 9
+	if titled {
+		h++
+	}
+	return h
+}
+
+func (p *Palette) top() int {
+	if p.Title == "" {
+		return 0
+	}
+	return 1
 }
 
 func (p *Palette) label(i int) string { return p.Items[i].Label }
@@ -149,7 +246,14 @@ func (p *Palette) sync() {
 		return
 	}
 	p.dirty = false
-	p.col.Filter(p.query, len(p.Items), p.label)
+	if p.Match != nil {
+		if p.match == nil {
+			p.match = func(i int, pos []int) (int, []int, bool) { return p.Match(p.query, i, pos) }
+		}
+		p.col.FilterFunc(p.query, len(p.Items), p.match)
+	} else {
+		p.col.Filter(p.query, len(p.Items), p.label)
+	}
 	p.rows = p.rows[:0]
 	empty := p.query == ""
 	if empty {
@@ -198,8 +302,11 @@ func (p *Palette) sync() {
 	if p.list.Rect.H == 0 {
 		p.list.Rect.H = p.rowsShown()
 	}
-	p.list.Cursor = 0
-	p.list.Offset = 0
+	if p.query != p.ranked || p.rows == nil {
+		p.list.Cursor = 0
+		p.list.Offset = 0
+	}
+	p.ranked = p.query
 	p.list.Clamp(len(p.rows))
 	if len(p.rows) > 0 && p.header(p.list.Cursor) {
 		p.list.Move(1, len(p.rows))
@@ -215,37 +322,39 @@ func (p *Palette) rowsShown() int {
 
 func (p *Palette) header(i int) bool { return i >= 0 && i < len(p.rows) && p.rows[i].item < 0 }
 
-func (p *Palette) edit(ev ui.Event) bool {
+var listKeys = []string{"up", "down", "ctrl+p", "ctrl+n", "pgup", "pgdown", "ctrl+b", "ctrl+f"}
+
+func (p *Palette) edit(ev ui.Event) (ui.Action, bool) {
+	p.ed.SingleLine = true
+	var r behavior.Result
 	switch {
-	case ev.Kind == ui.PasteEvent || ev.Printable():
-		for _, r := range ev.Text {
-			if r < ' ' {
-				continue
-			}
-			p.query = string(utf8.AppendRune([]byte(p.query), r))
-		}
-	case ev.Is("backspace", "ctrl+h"):
-		if p.query == "" {
-			return true
-		}
-		_, n := utf8.DecodeLastRuneInString(p.query)
-		p.query = p.query[:len(p.query)-n]
-	case ev.Is("ctrl+u"):
-		p.query = ""
-	case ev.Is("ctrl+w", "alt+backspace"):
-		q := p.query
-		for len(q) > 0 && q[len(q)-1] == ' ' {
-			q = q[:len(q)-1]
-		}
-		for len(q) > 0 && q[len(q)-1] != ' ' {
-			q = q[:len(q)-1]
-		}
-		p.query = q
+	case ev.Kind == ui.PasteEvent:
+		r = behavior.Result{Handled: true, Changed: p.ed.Paste(ev.Text)}
+	case ev.Is(listKeys...), p.ed.Empty() && ev.Is("home", "end"):
+		return ui.Action{}, false
 	default:
-		return false
+		r = p.ed.Key(ev.Key, ev.Text)
 	}
+	switch r.Intent {
+	case behavior.IntentCopy:
+		return ui.Action{Kind: ui.Copy, Text: p.ed.Clip()}, true
+	case behavior.IntentPaste:
+		return ui.Action{Kind: ui.Paste}, true
+	}
+	if !r.Handled {
+		return ui.Action{}, false
+	}
+	p.caret = 0
+	if !r.Changed && r.Intent != behavior.IntentCut {
+		return ui.Action{Kind: ui.Handled}, true
+	}
+	p.query = p.ed.Value()
 	p.dirty = true
-	return true
+	p.sync()
+	if r.Intent == behavior.IntentCut {
+		return ui.Action{Kind: ui.Cut, Text: p.ed.Clip()}, true
+	}
+	return ui.Action{Kind: ui.Change, Text: p.query}, true
 }
 
 // Update handles one event. Activate carries the item index; Select asks
@@ -273,9 +382,8 @@ func (p *Palette) Update(ev ui.Event) ui.Action {
 			}
 			return ui.Action{Kind: ui.Handled}
 		}
-		if p.edit(ev) {
-			p.sync()
-			return ui.Action{Kind: ui.Change, Text: p.query}
+		if a, ok := p.edit(ev); ok {
+			return a
 		}
 		if ev.Kind == ui.KeyEvent {
 			p.list.Update(ev, n)
@@ -308,19 +416,33 @@ func (p *Palette) Draw(f *ui.Frame, screen cell.Rect) {
 		w = 70
 	}
 	w = min(w, screen.W-4)
-	h := min(p.rowsShown()+7, screen.H-4)
+	top := p.top()
+	h := min(p.rowsShown()+7+top, screen.H-4)
 	r := cell.Rect{X: screen.X + (screen.W-w)/2, Y: screen.Y + max(min(6, (screen.H-h)/3), 1), W: w, H: h}
+	if p.At.W > 0 {
+		r = p.inset(f)
+	}
 	r.Y += rise(mo)
 	p.rect = r
 	faded := p.fd.begin(f, screen, mo.Alpha)
-	f.Scrim(screen)
+	if p.At.W == 0 {
+		f.Scrim(screen)
+	}
 	f.Region(hit.Region{Rect: screen, ID: p.ID, Kind: hit.Area})
 	if f.Hits != nil {
 		f.Hits.Trap(p.ID)
 	}
-	prev := surface(f, r)
-	p.field(f, cell.Rect{X: r.X + 2, Y: r.Y + 2, W: r.W - 4, H: 1})
-	lr := cell.Rect{X: r.X + 1, Y: r.Y + 5, W: r.W - 2, H: r.H - 7}
+	var prev ui.Ctx
+	if p.At.W > 0 {
+		prev = panel(f, r)
+	} else {
+		prev = surface(f, r)
+	}
+	if top > 0 {
+		f.TextCut(r.X+3, r.Y+1, p.Title, f.Style(paletteTitle, 0), r.W-6)
+	}
+	p.field(f, cell.Rect{X: r.X + 2, Y: r.Y + 2 + top, W: r.W - 4, H: 1})
+	lr := cell.Rect{X: r.X + 1, Y: r.Y + 5 + top, W: r.W - 2, H: r.H - 7 - top}
 	p.list.Rect = lr
 	p.list.Offset = min(p.list.Offset, max(len(p.rows)-lr.H, 0))
 	p.list.Clamp(len(p.rows))
@@ -331,7 +453,10 @@ func (p *Palette) Draw(f *ui.Frame, screen cell.Rect) {
 		f.Text(lr.X+lr.W/2-3, y, "Loading", f.Style(paletteEmpty, 0), 20)
 	case len(p.rows) == 0:
 		msg := "No commands match."
-		if p.query == "" {
+		switch {
+		case p.Empty != "":
+			msg = p.Empty
+		case p.query == "":
 			msg = "No commands."
 		}
 		f.Text(lr.X+(lr.W-ui.Width(msg))/2, lr.Y+lr.H/2-1, msg, f.Style(paletteEmpty, 0), lr.W)
@@ -348,7 +473,7 @@ func (p *Palette) Draw(f *ui.Frame, screen cell.Rect) {
 	inner := f.On(down(token.Overlay), 0)
 	f.FillSlot(foot, paletteFooter, 0)
 	if !f.Flat() {
-		floatLips(f, cell.Rect{X: r.X, Y: foot.Y + 1, W: r.W}, f.Buf.Tab.StyleOf(f.Style(paletteFooter, 0)).Bg)
+		lipBelow(f, cell.Rect{X: r.X, Y: foot.Y, W: r.W, H: 1}, f.Buf.Tab.StyleOf(f.Style(paletteFooter, 0)).Bg)
 	}
 	hints := p.Hints
 	if hints == nil {
@@ -365,28 +490,76 @@ func (p *Palette) Draw(f *ui.Frame, screen cell.Rect) {
 func (p *Palette) field(f *ui.Frame, r cell.Rect) {
 	st := f.Style(paletteField, 0)
 	f.Fill(r, st)
-	f.Lips(r, down(f.G))
-	f.Set(r.X+1, r.Y, '\uf002', f.Style(paletteIcon, 0))
+	f.Lips(r, f.Well(f.G))
+	f.Set(r.X+1, r.Y, f.Glyph.Search, f.Style(paletteIcon, 0))
 	x := r.X + 3
 	shown, total := p.Count()
-	count := appendCount(p.cnt[:0], shown, total)
+	var count []byte
+	if p.Counter != nil {
+		count = p.Counter(p.cnt[:0], shown, total)
+	} else {
+		count = appendCount(p.cnt[:0], shown, total)
+	}
 	cw := len(count)
 	f.Text(r.X+r.W-2-cw, r.Y, unsafeString(count), f.Style(paletteCount, 0), cw)
 	room := r.W - 3 - cw - 4
+	c := caretFor(f, true, p.Cursor, p.CursorStyle, &p.blink, p.ed.Ver())
 	if p.query == "" {
-		f.Set(x, r.Y, f.Glyph.Caret, f.Style(paletteCaret, 0))
+		if c.drawn {
+			c.past(f, x, r.Y)
+		}
 		f.TextCut(x+1, r.Y, p.Placeholder, f.Style(paletteHolder, 0), room-1)
-		f.Cursor(x, r.Y)
+		if c.terminal {
+			f.CursorStyled(x, r.Y, c.style)
+		}
 		return
 	}
-	q := p.query
-	for over := ui.Width(q) - room + 1; over > 0 && len(q) > 0; over-- {
-		_, n := utf8.DecodeRuneInString(q)
-		q = q[n:]
+	if at := p.caret - 1; at >= 0 && at < len(p.query) {
+		n := f.Text(x, r.Y, p.query[:at], st, room-1)
+		if c.drawn {
+			f.Set(x+n, r.Y, f.Glyph.Caret, f.Style(paletteCaret, 0))
+		}
+		if c.terminal {
+			f.CursorStyled(x+n, r.Y, c.style)
+		}
+		f.Text(x+n+1, r.Y, p.query[at:], st, room-n-1)
+		return
 	}
-	n := f.Text(x, r.Y, q, st, room)
-	f.Set(x+n, r.Y, f.Glyph.Caret, f.Style(paletteCaret, 0))
-	f.Cursor(x+n, r.Y)
+	p.drawQuery(f, x, r.Y, room, st, c)
+}
+
+func (p *Palette) drawQuery(f *ui.Frame, x, y, room int, st uint16, c caret) {
+	q := p.query
+	if q != p.ed.Value() {
+		p.ed.SetValue(q)
+	}
+	at := p.ed.Caret()
+	skip := 0
+	for ui.Width(q[skip:at])+1 > room && skip < at {
+		_, n := utf8.DecodeRuneInString(q[skip:])
+		skip += n
+	}
+	lo, hi, sel := p.ed.Selection()
+	lo, hi = max(lo, skip), max(hi, skip)
+	selSt := f.Style(slotInputSel, token.Selected|token.Focused)
+	w := room
+	n := f.Text(x, y, q[skip:lo], st, w)
+	if sel {
+		n += f.Text(x+n, y, q[lo:hi], selSt, w-n)
+		f.Text(x+n, y, q[hi:], st, w-n)
+	} else {
+		f.Text(x+n, y, q[lo:], st, w-n)
+	}
+	cx := x + ui.Width(q[skip:at])
+	switch {
+	case c.terminal:
+		f.CursorStyled(cx, y, c.style)
+	case c.drawn && !sel && at < len(q):
+		_, size := utf8.DecodeRuneInString(q[at:])
+		f.Text(cx, y, q[at:at+size], c.on(f), 2)
+	case c.drawn && !sel:
+		f.Set(cx, y, f.Glyph.Caret, f.Style(paletteCaret, 0))
+	}
 }
 
 func (p *Palette) drawRow(f *ui.Frame, i int, r cell.Rect) {
@@ -416,7 +589,10 @@ func (p *Palette) drawRow(f *ui.Frame, i int, r cell.Rect) {
 	}
 	itemRow(f, r.X, r.Y, r.W, st)
 	f.Region(hit.Region{Rect: r, ID: id, Kind: hit.Row, Cursor: hit.CursorPointer, Index: i})
-	if it.Icon != 0 {
+	switch {
+	case p.Sigil != 0 && i == p.list.Cursor:
+		f.Set(r.X+2, r.Y, p.Sigil, f.Style(paletteOn, st))
+	case it.Icon != 0:
 		f.Set(r.X+2, r.Y, it.Icon, f.Style(paletteRowIcon, st))
 	}
 	end := r.X + r.W - 2
@@ -428,6 +604,12 @@ func (p *Palette) drawRow(f *ui.Frame, i int, r cell.Rect) {
 		f.Set(end-1, r.Y, g, f.Style(sl, st))
 		end -= 3
 	}
+	if it.Detail != "" {
+		end -= f.TextR(end, r.Y, it.Detail, f.Style(paletteDetail, st)) + 1
+		if len(it.Keys) > 0 {
+			end--
+		}
+	}
 	inner := f.On(f.G, st)
 	for k := len(it.Keys) - 1; k >= 0; k-- {
 		end -= KbdWidth(it.Keys[k])
@@ -435,19 +617,22 @@ func (p *Palette) drawRow(f *ui.Frame, i int, r cell.Rect) {
 		end--
 	}
 	f.Restore(inner)
-	if len(it.Keys) == 0 && it.Detail != "" {
-		end -= f.TextR(end, r.Y, it.Detail, f.Style(paletteDetail, st)) + 1
-	}
 	label := paletteLabel
 	if st&token.Focused != 0 {
 		label = paletteFocus
 	}
 	x := r.X + 4
 	n := f.TextCut(x, r.Y, it.Label, f.Style(label, st), max(end-x-1, 0))
+	cut := n < ui.Width(it.Label)
+	if t := it.Tint; t.Len > 0 && t.At >= 0 && t.At+t.Len <= len(it.Label) {
+		col := ui.Width(it.Label[:t.At])
+		if w := ui.Width(it.Label[t.At : t.At+t.Len]); col+w <= n && !(cut && col+w >= n) {
+			f.Text(x+col, r.Y, it.Label[t.At:t.At+t.Len], f.Style(paletteTint.Tone(t.Tone), st), w)
+		}
+	}
 	if pr.match < 0 {
 		return
 	}
-	cut := n < ui.Width(it.Label)
 	mst := f.Style(paletteMatch, st)
 	for _, b := range p.col.Positions(p.col.At(pr.match)) {
 		col := ui.Width(it.Label[:b])

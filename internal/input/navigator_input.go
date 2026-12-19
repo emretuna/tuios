@@ -28,7 +28,7 @@ func handleNavigatorInput(msg tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
 		default:
 			o.NavigatorType(key, msg.Text)
 		}
-		return o, nil
+		return o, o.TakeNavigatorCmd()
 	}
 
 	if listKey(o, key, true, listPage, o.NavigatorMove) {
@@ -36,9 +36,12 @@ func handleNavigatorInput(msg tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
 	}
 	switch key {
 	case "esc", "q":
+		if key == "esc" && o.NavigatorClearMark() {
+			return o, nil
+		}
 		if key == "esc" && o.NavigatorQuery() != "" {
 			o.NavigatorSetQuery("")
-			return o, nil
+			return o, o.TakeNavigatorCmd()
 		}
 		o.CloseNavigator()
 	case "enter":
@@ -54,6 +57,18 @@ func handleNavigatorInput(msg tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
 		o.NavigatorToggle()
 	case "v":
 		o.NavigatorCycleLayout()
+	case "m":
+		o.NavigatorMark()
+	case "p":
+		return o, o.NavigatorMoveMarked()
+	case "u":
+		return o, o.NavigatorUndo()
+	case "x":
+		return o, o.NavigatorCloseSelected()
+	default:
+		if o.NavigatorQuickKey(key) {
+			return o, o.TakeSidebarCmd()
+		}
 	}
 	return o, nil
 }

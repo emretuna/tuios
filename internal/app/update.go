@@ -884,7 +884,7 @@ func (m *OS) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}()
 	}
-	m.msgClock = time.Now()
+	m.msgClock = m.now()
 	m.quietFrame = false
 	m.reportActivity(msg)
 	m.rendererRestarted(msg)
@@ -958,6 +958,9 @@ func (m *OS) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if plan := m.restartPlanCmd(); plan != nil {
 		agents = tea.Batch(agents, plan)
+	}
+	if check := m.upgradeOfferCmd(); check != nil {
+		agents = tea.Batch(agents, check)
 	}
 	tick := m.tickWakeCmd()
 	if sync == nil && replan == nil && gitSync == nil && secondFiles == nil && secondGit == nil && dockSync == nil && railSync == nil && loading == nil && motion == nil && agents == nil && tick == nil {
@@ -1942,6 +1945,9 @@ func (m *OS) handleMsg(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		oldWidth, oldHeight := m.Width, m.Height
 		m.Width = max(1, msg.Width)
 		m.Height = max(1, msg.Height)
+		if m.screen != nil {
+			m.screen.Resized()
+		}
 		m.MarkAllDirty()
 		m.SixelPassthrough.Invalidate()
 		m.viewportResizing = true
@@ -1954,7 +1960,9 @@ func (m *OS) handleMsg(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			m.startupApplied = true
 			m.applyStartupPreferences()
 			m.syncScratchView()
-			m.warnOnBuildMismatch()
+			if probe := m.warnOnBuildMismatch(); probe != nil {
+				settle = tea.Batch(settle, probe)
+			}
 			m.announceRestart()
 			m.announceUpgradeFollowed()
 		}
@@ -2079,6 +2087,7 @@ func (m *OS) handleMsg(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 				m.syncScratchView()
 				m.maybeFocusScratch()
 				m.leaveEmptyScratchView()
+				m.navigatorRefreshCurrent()
 
 				newWindowCount := m.windowCountForNotice()
 				newMade := m.panesMadeForNotice()
@@ -2146,8 +2155,7 @@ func (m *OS) handleMsg(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		return m, cmd
 
 	case PasteBuffersLoadedMsg:
-		m.handlePasteBuffersLoaded(msg)
-		return m, nil
+		return m, m.handlePasteBuffersLoaded(msg)
 
 	case PasteBufferDeletedMsg:
 		m.handlePasteBufferDeleted(msg)
@@ -2276,6 +2284,16 @@ func (m *OS) handleMsg(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 
 	case NavigatorLoadedMsg:
 		m.ApplyNavigatorLoaded(msg)
+		return m, nil
+
+	case NavigatorMoveDoneMsg:
+		return m, m.ApplyNavigatorMoveDone(msg)
+
+	case navDeepTickMsg:
+		return m, m.navigatorDeepSearch(msg)
+
+	case NavigatorDeepMsg:
+		m.ApplyNavigatorDeep(msg)
 		return m, nil
 
 	case InboxRespondedMsg:
@@ -2453,8 +2471,11 @@ func (m *OS) handleMsg(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			m.MarkAllDirty()
 			if m.AutoTiling {
 				m.TileAllWindows()
-			} else if m.GetLayoutWidth() < oldWidth || m.GetLayoutHeight() < oldHeight {
-				m.ClampWindowsToView()
+			} else {
+				if m.GetLayoutWidth() < oldWidth || m.GetLayoutHeight() < oldHeight {
+					m.ClampWindowsToView()
+				}
+				m.applyPopupRects(false)
 			}
 			m.SyncDaemonPTYDimensions()
 			if sizeChanged && msg.ClientCount > 1 {
@@ -2513,6 +2534,9 @@ func (m *OS) handleMsg(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 
 	case restartPlanMsg, restartStepMsg, restartEndMsg, restartQuitMsg:
 		return m, m.handleRestartMsg(msg)
+
+	case upgradeProbeMsg, upgradeCheckMsg, upgradeRunMsg:
+		return m, m.handleUpgradeMsg(msg)
 
 	case hostReconnectTickMsg:
 		return m, m.handleHostReconnectTick(msg)

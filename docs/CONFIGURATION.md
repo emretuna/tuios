@@ -1522,6 +1522,31 @@ setting:
 new_window_when_empty = true
 ```
 
+### Your own splash logo
+
+The splash draws the TUIOS art. `appearance.welcome_logo` replaces it with
+your own ASCII art:
+
+```toml
+[appearance]
+welcome_logo = '''
+  ▄▄▄▄▄▀
+▄▄▄▄███████▀▀
+▀▀▀    ▄██▀
+'''
+```
+
+Empty, the default, keeps the built-in art. A `'''` literal string keeps
+every space and backslash, and the closing `'''` on its own line leaves the
+art's last newline in; tuios drops blank first and last lines before it
+draws. The art takes the colour of `appearance.chrome.accent`.
+
+The screen needs the art's width plus 6 columns, and enough height for the
+art plus the splash's subtitle and hints. When it does not fit, the splash
+draws the word `TUIOS` instead. The
+option has no row on the settings page: a one-line text field cannot edit
+multi-line art, so set it in the config file.
+
 The new pane starts in the folder of the pane that had focus on the
 workspace you came from. The new pane starts in the session's start folder
 in these cases:
@@ -2055,6 +2080,12 @@ Both options are on the settings page, in the Appearance section. A change appli
 
 `z` zooms the focused pane. By default the zoomed pane keeps its border, and
 [`appearance.zoom_size`](config-options.md#appearance.zoom_size) sets how much of the screen it takes.
+Below 100, [`appearance.zoom_peek_columns`](config-options.md#appearance.zoom_peek_columns) sets how many cells of a
+neighbouring pane stay visible on each side of the zoomed one (default `5`). It works in the master-stack, BSP and
+scrolling layouts. The peek wins over `zoom_size`: a large peek makes the zoomed pane narrower than `zoom_size`
+asks. One side never takes more than a quarter of the screen, so the zoom stays on a narrow screen. The zoom also
+never makes a pane narrower than it is without the zoom. With `appearance.gap` set, the gap is added to the peek.
+With `0` there is no peek, and `zoom_size` alone sets the width. Above and below, a neighbour keeps 2 rows.
 [`appearance.zoom_borderless`](config-options.md#appearance.zoom_borderless) shows the zoomed pane on the whole pane region
 with no border and no title bar. The program in the pane gets the full size.
 The dock and the rail stay on the screen. The default is `false`.
@@ -2390,6 +2421,8 @@ exists. One copy is a bar and a percent, `[####--] 61%`. More copies are a
 count and a percent, `3 copies 42%`. `waiting` means a link is down, and
 `1 failed` stays until you open the Copies panel. A click opens the panel. Add
 `transfers` to your own `right` list to see it there.
+`help` shows `?`, which is in no default list. A click turns hover help on or
+off, and it is lit while hover help is on.
 `session` shows the session name, workspace and pane, `main 2:1`, and is in no
 default list. `[dock.session]` takes `format` (`{session}`, `{workspace}`,
 `{pane}`) and the cell style keys `fg`, `bg`, `bold`, `cap_left` and
@@ -3164,6 +3197,57 @@ place the section. `[appearance.sidebar.custom]` is read from the file only:
 the command runs outside every pane on every refresh, as dock commands and
 hooks do, and in the default open mode any pane can call `set-option`, so
 the command stays out of its reach, as `daemon.respond_from_shell` does.
+
+### Rows from JSON
+
+Set `source` to read the output as rows with a glyph, a colour and an
+action, rather than as lines of text:
+
+```toml
+[appearance.sidebar.custom]
+title    = "Builds"
+command  = "ci-status --json"
+source   = "json"     # text (the default), json or stream
+refresh  = "30s"
+max_rows = 20         # 1 to 200; 0 uses 50
+```
+
+With `source = "json"` each run prints one row set: a JSON list of rows, or
+an object with a `rows` list. With `source = "stream"` the command stays
+running and prints one row set on each line; the section shows the last set
+it printed, so it updates live. A stream ignores `refresh`, and
+`tuios refresh-dock rail/custom` starts a stopped stream again.
+
+```json
+{"rows": [
+  {"glyph": "●", "title": "build", "detail": "passed", "color": "success",
+   "action": {"url": "https://ci.example.com/runs/41"}},
+  {"glyph": "●", "title": "agent", "detail": "waiting", "color": "warning",
+   "action": {"focus": "PANE-ID"}},
+  {"title": "restart the dev server", "action": {"run": "make restart"}}
+]}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `title` | The text of the row. |
+| `detail` | Secondary text after the title. A row with no room for it drops it and keeps the title. |
+| `glyph` | A mark of one or two cells before the title. |
+| `color` | A theme role: `accent`, `info`, `success`, `warning`, `error`, `muted` or `dim`. It colours the glyph, or the title of a row with no glyph. |
+| `action` | What a click or <kbd>Enter</kbd> on the row does: `{"focus": PANE}` focuses a pane, `{"run": COMMAND}` runs a command with `sh -c` in the environment of the section's command, `{"url": URL}` opens an address through `appearance.link_opener`. A row with no action does nothing. |
+
+Every field is plain text: tuios strips escape sequences and control
+characters from it. The limits are the dock's: a run has three seconds and
+64 KiB of output, a stream line 64 KiB, and a row set `max_rows` rows. A
+stream redraws the section at most four times a second; a set that arrives
+sooner waits, and a newer one replaces it. A run that fails, or output that
+is not a row set, draws one error row in place of the rows, and the next good
+run clears it. A stream that writes nothing costs nothing: tuios waits on its
+output and keeps no timer.
+
+The Sidebar tab of the settings page has a row for each key of
+`[appearance.sidebar.custom]`, the source and the row cap included, and
+writes the change to the file.
 
 ## The rail's pane section
 
@@ -4623,7 +4707,7 @@ All keys below go under `[appearance]`.
 
 ### Theme and chrome
 
-These options are in the [option reference](config-options.md): [`appearance.theme`](config-options.md#appearance.theme), [`appearance.glyphs`](config-options.md#appearance.glyphs), [`appearance.border_style`](config-options.md#appearance.border_style), [`appearance.border_focused_color`](config-options.md#appearance.border_focused_color), [`appearance.border_focused_color_window`](config-options.md#appearance.border_focused_color_window), [`appearance.border_focused_color_terminal`](config-options.md#appearance.border_focused_color_terminal), [`appearance.border_unfocused_color`](config-options.md#appearance.border_unfocused_color), [`appearance.frame_panels`](config-options.md#appearance.frame_panels), [`appearance.shared_borders`](config-options.md#appearance.shared_borders), [`appearance.gap`](config-options.md#appearance.gap), [`appearance.dim_unfocused`](config-options.md#appearance.dim_unfocused), [`appearance.dim_foreground`](config-options.md#appearance.dim_foreground), [`appearance.dim_multifocus`](config-options.md#appearance.dim_multifocus), [`appearance.session_colors`](config-options.md#appearance.session_colors), [`appearance.session_border`](config-options.md#appearance.session_border), [`appearance.session_agent_title`](config-options.md#appearance.session_agent_title), [`appearance.zen_mode`](config-options.md#appearance.zen_mode), [`appearance.panel_padding`](config-options.md#appearance.panel_padding), [`appearance.motion`](config-options.md#appearance.motion), [`appearance.animation_speed`](config-options.md#appearance.animation_speed), [`appearance.theme_transition`](config-options.md#appearance.theme_transition), [`appearance.theme_transition_duration`](config-options.md#appearance.theme_transition_duration), [`appearance.modal_dim`](config-options.md#appearance.modal_dim), [`appearance.popup_dim`](config-options.md#appearance.popup_dim), [`appearance.max_fps`](config-options.md#appearance.max_fps), [`appearance.wrap_lists`](config-options.md#appearance.wrap_lists).
+These options are in the [option reference](config-options.md): [`appearance.theme`](config-options.md#appearance.theme), [`appearance.glyphs`](config-options.md#appearance.glyphs), [`appearance.border_style`](config-options.md#appearance.border_style), [`appearance.border_focused_color`](config-options.md#appearance.border_focused_color), [`appearance.border_focused_color_window`](config-options.md#appearance.border_focused_color_window), [`appearance.border_focused_color_terminal`](config-options.md#appearance.border_focused_color_terminal), [`appearance.border_unfocused_color`](config-options.md#appearance.border_unfocused_color), [`appearance.frame_panels`](config-options.md#appearance.frame_panels), [`appearance.shared_borders`](config-options.md#appearance.shared_borders), [`appearance.gap`](config-options.md#appearance.gap), [`appearance.dim_unfocused`](config-options.md#appearance.dim_unfocused), [`appearance.dim_foreground`](config-options.md#appearance.dim_foreground), [`appearance.dim_multifocus`](config-options.md#appearance.dim_multifocus), [`appearance.session_colors`](config-options.md#appearance.session_colors), [`appearance.session_border`](config-options.md#appearance.session_border), [`appearance.session_agent_title`](config-options.md#appearance.session_agent_title), [`appearance.welcome_logo`](config-options.md#appearance.welcome_logo), [`appearance.zen_mode`](config-options.md#appearance.zen_mode), [`appearance.panel_padding`](config-options.md#appearance.panel_padding), [`appearance.motion`](config-options.md#appearance.motion), [`appearance.animation_speed`](config-options.md#appearance.animation_speed), [`appearance.theme_transition`](config-options.md#appearance.theme_transition), [`appearance.theme_transition_duration`](config-options.md#appearance.theme_transition_duration), [`appearance.modal_dim`](config-options.md#appearance.modal_dim), [`appearance.popup_dim`](config-options.md#appearance.popup_dim), [`appearance.max_fps`](config-options.md#appearance.max_fps), [`appearance.wrap_lists`](config-options.md#appearance.wrap_lists).
 
 `animations_enabled`, the key `motion` replaces, is still read from older files: `false` reads as `motion = "none"`, and `true` changes nothing. Where both are set, `motion` wins.
 
@@ -4760,7 +4844,7 @@ These options are in the [option reference](config-options.md): [`appearance.scr
 
 ### Tiling and zoom
 
-These options are in the [option reference](config-options.md): [`appearance.tiling_scheme`](config-options.md#appearance.tiling_scheme), [`appearance.master_ratio`](config-options.md#appearance.master_ratio), [`appearance.master_position`](config-options.md#appearance.master_position), [`appearance.master_count`](config-options.md#appearance.master_count), [`appearance.master_grid`](config-options.md#appearance.master_grid), [`appearance.scroll_column_width`](config-options.md#appearance.scroll_column_width), [`appearance.scroll_column_max`](config-options.md#appearance.scroll_column_max), [`appearance.niri_scroll_cells`](config-options.md#appearance.niri_scroll_cells), [`appearance.niri_reverse_scroll`](config-options.md#appearance.niri_reverse_scroll), [`appearance.niri_click_reveals`](config-options.md#appearance.niri_click_reveals), [`appearance.niri_hover_reveals`](config-options.md#appearance.niri_hover_reveals), [`appearance.zoom_size`](config-options.md#appearance.zoom_size), [`appearance.zoom_max_width`](config-options.md#appearance.zoom_max_width), [`appearance.zoom_borderless`](config-options.md#appearance.zoom_borderless), [`appearance.zoom_animation`](config-options.md#appearance.zoom_animation), [`appearance.zoom_follows_focus`](config-options.md#appearance.zoom_follows_focus), [`appearance.drop_preview`](config-options.md#appearance.drop_preview), [`appearance.drop_preview_delay`](config-options.md#appearance.drop_preview_delay).
+These options are in the [option reference](config-options.md): [`appearance.tiling_scheme`](config-options.md#appearance.tiling_scheme), [`appearance.master_ratio`](config-options.md#appearance.master_ratio), [`appearance.master_position`](config-options.md#appearance.master_position), [`appearance.master_count`](config-options.md#appearance.master_count), [`appearance.master_grid`](config-options.md#appearance.master_grid), [`appearance.scroll_column_width`](config-options.md#appearance.scroll_column_width), [`appearance.scroll_column_max`](config-options.md#appearance.scroll_column_max), [`appearance.niri_scroll_cells`](config-options.md#appearance.niri_scroll_cells), [`appearance.niri_reverse_scroll`](config-options.md#appearance.niri_reverse_scroll), [`appearance.niri_click_reveals`](config-options.md#appearance.niri_click_reveals), [`appearance.niri_hover_reveals`](config-options.md#appearance.niri_hover_reveals), [`appearance.zoom_size`](config-options.md#appearance.zoom_size), [`appearance.zoom_max_width`](config-options.md#appearance.zoom_max_width), [`appearance.zoom_peek_columns`](config-options.md#appearance.zoom_peek_columns), [`appearance.zoom_borderless`](config-options.md#appearance.zoom_borderless), [`appearance.zoom_animation`](config-options.md#appearance.zoom_animation), [`appearance.zoom_follows_focus`](config-options.md#appearance.zoom_follows_focus), [`appearance.drop_preview`](config-options.md#appearance.drop_preview), [`appearance.drop_preview_delay`](config-options.md#appearance.drop_preview_delay).
 
 The layout a new session starts in is [`startup.layout`](config-options.md#startup.layout). See [The startup table](#the-startup-table). Each workspace starts with the master-stack options, and the layout keys change the workspace on screen. See [Master-stack](LAYOUT_MODES.md#master-stack-layout).
 
@@ -5735,13 +5819,15 @@ on-click = "tuios new-window log -- git log --oneline -20"
 
 These lists are the default. A missing list uses the default. An empty list (`left = []`) draws nothing on that side.
 
-The built-in components are `mode`, `workspaces`, `trail`, `tape`, `windows`, `transfers`, `notifications`, `copy-help`, `cpu`, `ram`, `clock`, `session-controls`, `session` and `buttons`. Listing one lets it draw. It still needs its own condition, so `cpu` still needs `show_cpu`. `copy-help` shows the keys of copy mode, multi copy mode and hints mode while the mode is open. See [Mode keys in the dock](KEYBINDINGS.md#mode-keys-in-the-dock).
+The built-in components are `mode`, `workspaces`, `trail`, `tape`, `windows`, `transfers`, `notifications`, `copy-help`, `cpu`, `ram`, `clock`, `session-controls`, `session`, `buttons` and `help`. Listing one lets it draw. It still needs its own condition, so `cpu` still needs `show_cpu`. `copy-help` shows the keys of copy mode, multi copy mode and hints mode while the mode is open. See [Mode keys in the dock](KEYBINDINGS.md#mode-keys-in-the-dock).
 
 `session-controls` shows an agents button when the session has an agent pane. The button opens the agents view, the same as `Ctrl+B i`. When agents wait for you, the button shows how many in the attention colour.
 
 `buttons` shows five buttons: New, Split, Close, Help and Settings. Click a button to run its action. New opens a terminal. Split divides the pane side by side. Close closes the pane. Help shows the help. Settings opens the settings. Point at a button to read what it does. The buttons are always on the right. On a narrow dock, the buttons show icons instead of words. When the icons do not fit, the last buttons go into a more button at the end of the row. Click it to see them.
 
 `transfers` shows the copies between machines. It shows nothing while no copy exists. One copy is a bar and a percent, `[####--] 61%`. More copies are a count and a percent, `3 copies 42%`. `waiting` means a link is down. `1 failed` stays until you open the Copies panel. A click opens the [Copies panel](KEYBINDINGS.md#copies-between-machines).
+
+`help` shows `?`, which is in no default list. A click turns [hover help](KEYBINDINGS.md#hover-help) on or off, the same as the `toggle_hover_help` action. It is lit while hover help is on.
 
 `[dock.clock]` takes `format`, a Go time layout. A layout without seconds refreshes once a minute. `session` shows the session name, the workspace and the pane, such as `main 2:1`. It is in no default list. `[dock.session]` takes `format`, with `{session}`, `{workspace}` and `{pane}`. It also takes the cell style keys `fg`, `bg`, `bold`, `cap_left` and `cap_right`. `[dock.custom.NAME]` takes the same style keys. Colours are `#rrggbb`. When the `center` list has a clock or a custom cell, the centre is at the middle of the terminal. A notification does not move it, and it does not shorten the minimized pane labels. On a crowded bar, the centre moves left to keep the cells on the right on the screen. Click a cut notification to read the full message.
 

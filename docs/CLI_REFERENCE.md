@@ -1786,6 +1786,7 @@ tuios daemon upgrade [flags]
 
 **Flags:**
 - `--binary <path>`: The tuios binary to run the daemon as (default: the tuios running the command)
+- `--check`: Say what the upgrade would do, and change nothing
 - `--json`: Print the outcome as one JSON object
 - `--or-restart`: When the daemon cannot be upgraded live, restart it with the binary instead, which ends running programs. With no daemon running, start one
 
@@ -1795,6 +1796,7 @@ tuios daemon upgrade
 tuios daemon upgrade --binary ~/bin/tuios-next
 tuios --server test daemon upgrade --binary ./tuios   # upgrades only the daemon named test
 tuios daemon upgrade --binary ~/.local/bin/tuios --or-restart   # live where it can, else a restart
+tuios daemon upgrade --check   # say what an upgrade would do, change nothing
 ```
 
 **Output:**
@@ -1806,6 +1808,8 @@ Upgraded in 0.06 s. 4 panes and their programs kept.
 ```
 
 With attached clients the last line adds how many the upgrade dropped, such as ` 2 attached clients were dropped; tuios clients on this machine reattach by themselves.` `--json` prints one object with `action`, `pid`, `from`, `to`, `binary`, `panes`, `clients`, `seconds`, `fallback`, `recovered`, `instance` and `handoff`, the measurements of the handoff in the shape of `hello`'s `upgrade` field (see [protocol.md](protocol.md#hello)). `action` is what happened: `upgraded` live, `restarted` or `started` by `--or-restart`, `fallback` to the old binary (also after a recovery by the keeper), `refused` with nothing changed, or `failed`. `reason` says why the daemon was not upgraded live, and `unconfirmed` is set when that was the person not answering Yes in the dialog. `code` is the daemon's error code for a refusal, such as `upgrade_not_answered` when nobody answered the dialog in time. `error` holds the failure when the command fails. The object is printed on a failure too, and the error goes to stderr.
+
+`--check` changes nothing. It checks that the binary can take the daemon's state, asks the daemon what a live upgrade would do now ([daemon-upgrade-check](protocol.md#daemon-upgrade-check)), and prints the versions, the panes that keep running, and the panes on another machine that block an upgrade. With `--json` it prints one object with `checked`, `live`, `from`, `to`, `binary`, `reason`, `blocked`, `close_exited` and `panes`. `checked` is false for a daemon from before the check: it cannot list its panes first, and an upgrade it cannot do stops and changes nothing. A client whose daemon runs an older version than the newest tuios installed runs it before it shows the upgrade dialog.
 
 **How it runs:**
 1. The binary is run once as `<binary> daemon handoff-accepts`, before anything pauses. A binary that does not run, or does not read the handoff version the daemon writes (`hello`'s `handoff`), is refused and nothing changes. A tuios from before live upgrades fails this check, and so does a tuios that reads only an older handoff version than the daemon writes. A newer tuios reads the older versions, so an older daemon can always be upgraded to it. Before that run, the command and the daemon refuse a binary owned by neither you nor root, or one its group or others can write. The daemon runs and execs the very file it checked, so renaming a folder on the path afterwards cannot put another file in its place. On Linux it runs the open file. On macOS and other systems it runs a private copy of the file in its own state folder. A script, such as a wrapper, still runs by its path. A binary you cannot read, only run, runs by its path on macOS. For these two, keep the binary in folders no other user can write.
@@ -4676,18 +4680,22 @@ Show the tuios rail alone in this terminal.
 tuios rail-view
 ```
 
-The rail shows the sessions, panes and agents of the tuios daemon on this
-machine, with their state. It draws as it does in tuios, at the full size of
-this terminal.
+**Flags:**
+- `--fit`: In a Rex block, set the width of the block to the rail width of the tuios config
+
+The rail is the rail of tuios, with the sections, width, keys and theme of
+your config. It shows the sessions with their hosts, the panes, the agents
+and the files. It draws at the full size of this terminal.
 
 `rail-view` does not attach. It is no client of any session, so the size of
 each pane does not change.
 
-In a Rex block, a click on a pane, an agent or a session shows that pane in
-Rex. A click on a session shows its first pane that waits for you, else its
-first pane. Rex focuses the block that shows the pane, or opens the pane in a
-new split. This needs the tuios integration for Rex. Outside Rex, a click
-does nothing. See [REX.md](REX.md), "See every agent and pane".
+In a Rex block, a click or `Enter` on a row acts in Rex. A pane or an agent
+shows in its block, or in a new split. A session shows its panes in a new
+tab. A session of a host shows over the host link. A file opens in your
+editor in a new split. A second click focuses the block that shows the row.
+This needs the tuios integration for Rex. Outside Rex, these rows do
+nothing. See [REX.md](REX.md), "See every agent and pane".
 
 Press q or Ctrl-C to quit.
 
@@ -6553,7 +6561,7 @@ TRP is experimental and off by default. See [TRP.md](TRP.md).
 ```bash
 tuios server --listen ADDR [--authorized-keys FILE] [--hold DURATION]
 tuios server pin
-tuios server token create [--grants LIST] [--stream LIST] [-s SESSION] [--pane LIST] [--expires 1h] [--label TEXT]
+tuios server token create [--grants LIST] [--stream LIST] [--port LIST] [-s SESSION] [--pane LIST] [--expires 1h] [--label TEXT]
 tuios server token list
 tuios server token revoke ID
 ```
@@ -6569,7 +6577,8 @@ the pin by hand.
 `tuios server token create` makes an agent token: an agent or a script on
 another machine uses it in place of an SSH key, and gets only what it names.
 `--grants` takes pane grants (see `tuios pane-grants`), `--stream` takes
-`attach`, `transfer` and `forward`, `-s` binds the grants to one session
+`attach`, `transfer` and `forward`, `--port` limits `forward` to some ports
+(without it, `forward` reaches every port and needs `admin`), `-s` binds the grants to one session
 (every grant but `admin` needs it) and `--pane` limits typing to some panes
 of it. `--expires` is 1 hour by
 default, at most 30 days. A token that names nothing is refused. The token is
@@ -6600,6 +6609,9 @@ tuios connect HOST
 - `--state-sync`: Show the newest screen of a pane that falls behind, in place of every byte of its output. On by default. `--state-sync=false` turns it off
 - `--predict <off|on|always>`: Show typed text before the server echoes it, underlined until it does. The default is `on`, which shows it when the round trip is longer than 30 ms. `off` turns it off
 - `--token-file <file>`: Read an agent token from this file and give it in place of an SSH key. `TUIOS_TRP_TOKEN` does the same. See `tuios server token`
+- `--forward <port>`: Reach this TCP port on the loopback of the server from this machine, in place of an attach
+- `--local <port>`: With `--forward`, the port to listen on here, 0 for any free port (default: the same port when it is free)
+- `--addr-file <file>`: With `--forward`, also write the local address to this file once the forward listens
 
 `tuios connect HOST`, with the name of a host in `[hosts]`, gets the pin of
 the TRP server of the host over the SSH host link, keeps it, and connects.
@@ -7099,6 +7111,7 @@ surface, so it stays when you detach and comes back when you attach.
 
 **Usage:**
 ```bash
+tuios tml run FILE [--no-commands] [--events]
 tuios tml show FILE [--popup | --pane] [--wait] [--width W] [--height H]
 tuios tml show FILE --events
 tuios tml patch SURFACE OPS
@@ -7151,6 +7164,13 @@ output is not a terminal. Without `--height` the document gets the rows it
 takes. `--state` replaces the state, `--tab` opens a tab by its id, and `--ansi`
 keeps the colours as ANSI escape sequences. It exits with status 1 and prints
 the problems when the document is not valid. It needs no daemon.
+
+`tml run` runs a TML file as an app on the whole screen of this terminal. It
+needs no daemon, so it works in any terminal and over SSH. A `data` element
+fills the state from a command, and a `run` action runs a command when the
+person presses a button. The file runs its commands as a shell script does.
+Run only files you trust. `--no-commands` shows a file without running its
+commands. `tml show` never runs the commands of a document.
 
 `tuios capture-pane` on a TML window prints the surface as drawn, at the
 window's size, with its state and the view of the client that last reported
@@ -7211,6 +7231,57 @@ the agents view, on the agent's Artifacts tab.
 The verbs behind these commands are `tml-open`, `tml-patch`, `tml-replace`,
 `tml-get`, `tml-list`, `tml-close`, `tml-place` and `tml-validate`, in
 [protocol.md](protocol.md). The events are `tml-event`.
+
+### `tuios kit`
+
+Ask questions and show data in a terminal, from a shell script. The answer
+goes to standard output. It works in any terminal, in a tuios pane, and over
+SSH. The same commands are in `kit`, a small binary of its own
+(`go install tuios.dev/ui/cli/cmd/kit@latest`).
+
+**Usage:**
+```bash
+tuios kit confirm [FLAGS] QUESTION
+tuios kit choose [FLAGS] [ITEM...]
+tuios kit filter [FLAGS] [ITEM...]
+tuios kit input [FLAGS]
+tuios kit write [FLAGS]
+tuios kit table [FLAGS] < DATA
+tuios kit spin [FLAGS] -- COMMAND [ARGS...]
+tuios kit chart [FLAGS] < NUMBERS
+tuios kit run [FLAGS] FILE
+```
+
+Run `tuios kit COMMAND --help` for the flags of a command. Every command takes
+`--accent COLOUR`. `KIT_ACCENT` sets the accent for all commands.
+
+The exit status is 0 for yes or an answer, 1 for no, 2 for a bad command line
+and 130 for esc or ctrl+c. `tuios kit spin` exits with the status of its
+command.
+
+**Examples:**
+```bash
+# Ask before a deploy
+tuios kit confirm "Deploy to production?" && ./deploy.sh
+
+# Pick a branch
+branch=$(git branch --format='%(refname:short)' | tuios kit choose)
+
+# Run the tests with a spinner. The output shows only when they fail.
+tuios kit spin --title "Running tests" -- go test ./...
+
+# Sort and pick a row of a CSV file
+tuios kit table < pods.csv
+
+# Draw numbers as a bar chart
+printf 'mon 12\ntue 30\nwed 21\n' | tuios kit chart --kind bar
+
+# Ask for a branch name
+name=$(tuios kit input --header "Name of the new branch")
+
+# Run a TML file as an app
+tuios kit run dashboard.tml
+```
 
 ### `tuios mermaid`
 

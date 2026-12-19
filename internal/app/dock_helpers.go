@@ -732,6 +732,9 @@ func (m *OS) calculateDockRightWidth() int {
 
 	parts := m.dockMeterParts()
 	custom := m.dockCustomWidth(m.dockPlan.Right) + m.dockButtonsWidth(dockButtonsFit{shown: len(m.dockButtonRow())})
+	if m.upgradeOfferDot() {
+		custom += dockUpgradeDotWidth
+	}
 	if len(parts) == 0 {
 		return custom
 	}
@@ -748,6 +751,18 @@ func (m *OS) dockMeterParts() []string {
 		parts = append(parts, m.GetRAMUsage())
 	}
 	return parts
+}
+
+func (m *OS) dockMeterNames() []string {
+	m.ensureDockPlan()
+	var names []string
+	if m.Settings.ShowCPU && m.dockPlan.Has(config.DockComponentCPU) {
+		names = append(names, config.DockComponentCPU)
+	}
+	if m.Settings.ShowRAM && m.dockPlan.Has(config.DockComponentRAM) {
+		names = append(names, config.DockComponentRAM)
+	}
+	return names
 }
 
 func (m *OS) dockNotificationBlock(barWidth, room int) (notifBlock, bool) {

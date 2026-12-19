@@ -375,6 +375,8 @@ func (m *OS) sidebarClick(x, y int, right bool) bool {
 		m.RestartRailPane()
 	case sidebarRowCustomLink:
 		m.queueSidebarCmd(m.OpenLink(hit.WindowID))
+	case sidebarRowCustomAction:
+		m.runRailRowAction(hit.WindowID)
 	case sidebarRowCollapse:
 		m.SidebarToggleCollapsed()
 	case sidebarRowRepo:
@@ -807,6 +809,12 @@ func (m *OS) sidebarCurrentSessionID() string {
 
 func (m *OS) sidebarSwitchSession(sessionID string) {
 	m.sidebarClearPeek()
+	if m.railHost != nil {
+		if sessionID != "" {
+			m.railHostShowSession("", sessionID)
+		}
+		return
+	}
 	if sessionID == "" || sessionID == m.sidebarCurrentSessionID() {
 		return
 	}
@@ -824,6 +832,12 @@ func (m *OS) sidebarPickWindow(hit sidebarRowHit, restore bool) (idx int, ok boo
 			m.RestoreWindow(i)
 		}
 		m.FocusWindow(i)
+	}
+	if m.railHost != nil {
+		if restore && hit.WindowID != "" {
+			m.railHostShowPane(hit.SessionID, hit.WindowID)
+		}
+		return -1, false
 	}
 	m.clearSidebarReturn()
 	defer func() {
@@ -862,7 +876,7 @@ func (m *OS) openSidebarContextMenu(hit sidebarRowHit, x, y int) {
 	}
 
 	switch hit.Kind {
-	case sidebarRowCustomLink, sidebarRowBot:
+	case sidebarRowCustomLink, sidebarRowBot, sidebarRowCustomAction:
 		m.openRailSettingsMenu(x, y)
 		return
 	case sidebarRowHost:

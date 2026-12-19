@@ -61,7 +61,8 @@ func TestContextMenuTitleStripsDecorative(t *testing.T) {
 
 	title, _ := m.paneMenu(0)
 	m.ContextMenu = &ContextMenu{Title: title, Items: []ContextMenuItem{{Label: "Close pane"}}}
-	out, _ := m.renderContextMenu()
+	content, _ := m.renderContextMenu()
+	out := kitPlain(m, "context-menu", content)
 	if strings.ContainsRune(out, '⠂') {
 		t.Errorf("the pane menu drew the spinner frame: %q", out)
 	}
@@ -88,7 +89,7 @@ func TestOverlayTitlesStripDecorative(t *testing.T) {
 		m := ctxMenuOS(t, 80, 24)
 		m.IsDaemonSession, m.SessionName = true, decorativeTitle
 		out, _, _ := m.renderQuitMenu()
-		laundered(t, "the quit menu", out)
+		laundered(t, "the quit menu", kitPlain(m, "quit", out))
 	})
 
 	t.Run("go-to on the panes", func(t *testing.T) {
@@ -96,7 +97,7 @@ func TestOverlayTitlesStripDecorative(t *testing.T) {
 		m.Windows[0].CustomName = decorativeTitle
 		m.OpenAggregateView()
 		out, _, _ := m.renderGotoPicker()
-		laundered(t, "go-to", out)
+		laundered(t, "go-to", kitPlain(m, "goto", out))
 	})
 }
 

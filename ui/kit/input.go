@@ -55,21 +55,28 @@ type Input struct {
 	Validate func(string) string
 	// Disabled draws the field faint and ignores events.
 	Disabled bool
-	// HardwareCursor places the terminal's own cursor at the caret instead
-	// of drawing one, for input methods.
-	HardwareCursor bool
+	// Cursor says how the field shows its caret. The zero value uses the
+	// terminal's own cursor when the host shows one, and draws a caret when
+	// it does not.
+	Cursor ui.CursorMode
+	// CursorStyle is the shape and the blink of the caret.
+	CursorStyle ui.CursorStyle
 	// Name is the ref an agent reads the field by. A masked field gives
 	// agents its kind and label only.
 	Name string
+	// Quiet leaves the validation message out of Draw, for a Field that
+	// draws it under the control.
+	Quiet bool
 
 	message  string
 	touched  bool
 	off      int
 	text     cell.Rect
-	pressed  bool
+	press    behavior.Drag
 	dragAt   int
 	shake    motion.Tween
 	shakeNow bool
+	blink    blink
 }
 
 // Message is the validation message, empty when the value is valid or the
@@ -81,13 +88,28 @@ func (in *Input) Message() string {
 	return in.message
 }
 
+// Reject checks the value now, as enter does. An invalid value shows its
+// message and shakes the field. It reports whether the value is valid.
+func (in *Input) Reject() bool {
+	if in.Validate == nil {
+		return true
+	}
+	in.message = in.Validate(in.Value())
+	if in.message == "" {
+		return true
+	}
+	in.touched = true
+	in.shakeNow = true
+	return false
+}
+
 // Invalid reports whether the value fails Validate.
 func (in *Input) Invalid() bool { return in.Validate != nil && in.Validate(in.Value()) != "" }
 
 // Height is the rows Draw uses below the top of r: the field, and two more
 // for the message when there is one (the bottom lip and the message line).
 func (in *Input) Height() int {
-	if in.Message() != "" {
+	if in.Message() != "" && !in.Quiet {
 		return 3
 	}
 	return 1
@@ -143,6 +165,8 @@ func (in *Input) result(r behavior.Result) ui.Action {
 	switch r.Intent {
 	case behavior.IntentCopy:
 		return ui.Action{Kind: ui.Copy, Text: in.Clip()}
+	case behavior.IntentPaste:
+		return ui.Action{Kind: ui.Paste}
 	case behavior.IntentCut:
 		in.validate()
 		return ui.Action{Kind: ui.Cut, Text: in.Clip()}
@@ -181,19 +205,27 @@ func (in *Input) mouse(m ui.Mouse) ui.Action {
 	inside := m.X >= t.X-1 && m.X < t.X+t.W+1 && m.Y == t.Y
 	switch {
 	case m.Action == ui.Press && m.Button == ui.Left && inside:
-		in.pressed = true
+		in.press.Press(m.X, m.Y)
 		in.place(m.X-t.X+in.off, m.Count, m.Mod&ui.Shift != 0)
 		return ui.Action{Kind: ui.Handled}
-	case m.Action == ui.Motion && in.pressed:
+	case m.Action == ui.Motion && in.press.Held:
+		if !in.press.Move(m.X, m.Y) {
+			return ui.Action{Kind: ui.Handled}
+		}
 		col := m.X - t.X + in.off
+		switch behavior.Edge(m.X, t.X, t.X+t.W) {
+		case -1:
+			col = in.off - 1
+		case 1:
+			col = in.off + t.W
+		}
 		if in.Mask != 0 {
 			in.dragMasked(col)
 		} else {
 			in.Drag(0, col)
 		}
 		return ui.Action{Kind: ui.Handled}
-	case m.Action == ui.Release && in.pressed:
-		in.pressed = false
+	case m.Action == ui.Release && in.press.Release():
 		return ui.Action{Kind: ui.Handled}
 	}
 	return ui.Action{}
@@ -240,7 +272,7 @@ func (in *Input) Draw(f *ui.Frame, r cell.Rect, st token.State) {
 	}
 	focused := st&token.Focused != 0
 	r.X += in.shakeOffset(f)
-	g := well(f, f.G)
+	g := f.Well(f.G)
 	if f.Flat() {
 		in.flatFrame(f, r, focused)
 	} else {
@@ -266,7 +298,7 @@ func (in *Input) Draw(f *ui.Frame, r cell.Rect, st token.State) {
 	if f.Reporting() {
 		in.report(f, r, focused)
 	}
-	if msg := in.Message(); msg != "" {
+	if msg := in.Message(); msg != "" && !in.Quiet {
 		f.TextCut(r.X+1, r.Y+2, msg, f.Style(slotInputMessage, 0), r.W-1)
 	}
 }
@@ -300,15 +332,18 @@ func (in *Input) width(g behavior.Glyph) int {
 
 func (in *Input) drawText(f *ui.Frame, t cell.Rect, focused bool) {
 	gs := in.Glyphs()
+	c := caretFor(f, focused, in.Cursor, in.CursorStyle, &in.blink, in.Ver())
 	if len(gs) == 0 {
-		if focused && !in.HardwareCursor {
-			f.Set(t.X, t.Y, f.Glyph.Caret, f.Style(slotInputCaret, 0))
+		if focused && !c.terminal {
+			if c.drawn {
+				c.past(f, t.X, t.Y)
+			}
 			f.TextCut(t.X+1, t.Y, in.Placeholder, f.Style(slotInputHolder, 0), t.W-1)
 		} else {
 			f.TextCut(t.X, t.Y, in.Placeholder, f.Style(slotInputHolder, 0), t.W)
 		}
-		if focused && in.HardwareCursor {
-			f.Cursor(t.X, t.Y)
+		if c.terminal {
+			f.CursorStyled(t.X, t.Y, c.style)
 		}
 		in.off = 0
 		return
@@ -351,8 +386,8 @@ func (in *Input) drawText(f *ui.Frame, t cell.Rect, focused bool) {
 		if sel && on >= lo && on < hi {
 			st = selSt
 		}
-		if focused && !in.HardwareCursor && on == caret && !sel {
-			st = f.Style(slotInputBlock, 0)
+		if c.drawn && on == caret && !sel {
+			st = c.on(f)
 			caretDrawn = true
 		}
 		if in.Mask != 0 {
@@ -366,10 +401,10 @@ func (in *Input) drawText(f *ui.Frame, t cell.Rect, focused bool) {
 		f.Text(x, t.Y, in.Cluster(i), st, w)
 	}
 	cx := t.X + cc - in.off
-	if focused && in.HardwareCursor {
-		f.Cursor(cx, t.Y)
-	} else if focused && !caretDrawn && !sel {
-		f.Set(cx, t.Y, f.Glyph.Caret, f.Style(slotInputCaret, 0))
+	if c.terminal {
+		f.CursorStyled(cx, t.Y, c.style)
+	} else if c.drawn && !caretDrawn && !sel {
+		c.past(f, cx, t.Y)
 	}
 	more := f.Style(slotInputMore, 0)
 	if in.off > 0 {
@@ -399,21 +434,4 @@ func (in *Input) shakeOffset(f *ui.Frame) int {
 		f.Wake(in.shake.Start.Add((in.shake.Dur*time.Duration(k+1) + time.Duration(n-1)) / time.Duration(n)))
 	}
 	return shakeSteps[k]
-}
-
-func well(f *ui.Frame, g token.Ground) token.Ground {
-	d := g - 1
-	switch g {
-	case token.Canvas, token.Sunken:
-		d = token.Sunken
-	case token.Surface:
-		d = token.Canvas
-	}
-	if f.Flat() || f.Theme.Distinct(f.Theme.Fill(d, 0).Bg, f.Theme.Fill(g, 0).Bg) {
-		return d
-	}
-	if g == token.Canvas || g == token.Sunken {
-		return token.Surface
-	}
-	return min(g+1, token.Overlay)
 }

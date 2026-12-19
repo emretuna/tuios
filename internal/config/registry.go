@@ -291,6 +291,9 @@ func buildPressesByAction(r *KeybindRegistry) map[string][]string {
 		if b.Unbound || b.Shadowed || b.Press == "" {
 			continue
 		}
+		if strings.HasPrefix(b.Press, OpenMenuPrefix) {
+			continue
+		}
 		if contextOnlyScope(b.Scope) {
 			continue
 		}
@@ -312,7 +315,7 @@ func buildPressesByAction(r *KeybindRegistry) map[string][]string {
 
 func contextOnlyScope(scope string) bool {
 	switch scope {
-	case ScopeSidebar, ScopeSidebarFiles, ScopeSidebarAgents, ScopeQuickLook, ScopeQuickLookIn, ScopeScript, ScopeLists, ScopeInbox, ScopeInboxPeek, ScopeMail, ScopeTransfers, ScopeFiles, ScopeCopyMode, ScopeReview:
+	case ScopeSidebar, ScopeSidebarFiles, ScopeSidebarAgents, ScopeQuickLook, ScopeQuickLookIn, ScopeScript, ScopeLists, ScopeInbox, ScopeInboxPeek, ScopeMail, ScopeTransfers, ScopeFiles, ScopeCopyMode, ScopeReview, ScopeHelp:
 		return true
 	case ScopeGUI:
 		return true

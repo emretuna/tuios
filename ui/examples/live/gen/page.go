@@ -6,21 +6,82 @@ import (
 	"fmt"
 	"strings"
 
+	"tuios.dev/tml"
 	"tuios.dev/ui/examples/gallery/app"
 )
 
 //go:embed index.html
 var indexHTML string
 
-func page() string { return strings.Replace(indexHTML, "{{CONFIG}}", config(), 1) }
+//go:embed play.html
+var playHTML string
 
-func config() string {
-	a, _ := json.Marshal(map[string]any{"dark": appearance("dark"), "light": appearance("light")})
-	return "(function(){var a=" + string(a) + ";" +
-		"var l=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches;" +
-		"var p=l?a.light:a.dark;" +
+func page() string {
+	return strings.Replace(indexHTML, "{{CONFIG}}", config("tuios/ui gallery", ""), 1)
+}
+
+func playPage(examples []example) string {
+	ex, _ := json.Marshal(examples)
+	return strings.NewReplacer(
+		"{{CONFIG}}", config("tuios/ui playground", "tml-play-theme"),
+		"{{EXAMPLES}}", string(ex),
+		"{{CATALOG}}", catalog(),
+	).Replace(playHTML)
+}
+
+type example struct {
+	Name string `json:"name"`
+	Src  string `json:"src"`
+}
+
+func catalog() string {
+	type attr struct {
+		Name   string   `json:"name"`
+		Values []string `json:"values,omitempty"`
+	}
+	type elem struct {
+		Name       string   `json:"name"`
+		Top        bool     `json:"top,omitempty"`
+		Attributes []attr   `json:"attributes"`
+		Children   []string `json:"children,omitempty"`
+	}
+	var global []attr
+	for _, a := range tml.GlobalAttrs() {
+		global = append(global, attr{a.Name, a.Enum})
+	}
+	var out []elem
+	for _, c := range tml.Components() {
+		e := elem{Name: c.Name, Top: c.Name == "tml", Children: c.Children}
+		for _, a := range c.Attrs {
+			e.Attributes = append(e.Attributes, attr{a.Name, a.Enum})
+		}
+		if c.Name != "tml" {
+			e.Attributes = append(e.Attributes, global...)
+		}
+		out = append(out, e)
+	}
+	b, _ := json.Marshal(out)
+	return string(b)
+}
+
+func config(title, store string) string {
+	all := map[string]any{}
+	for _, name := range app.ThemeNames() {
+		all[name] = appearance(name, title)
+	}
+	a, _ := json.Marshal(all)
+	pick := "var q=new URLSearchParams(location.search),t=q.get('theme');" +
+		"var l=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches;"
+	if store != "" {
+		pick += "try{var s=localStorage.getItem('" + store + "');if(s)l=s==='light'}catch(e){}" +
+			"document.documentElement.dataset.theme=l?'light':'dark';"
+	}
+	return "(function(){var a=" + string(a) + ";" + pick +
+		"var p=(t&&a.hasOwnProperty(t))?a[t]:l?a.light:a.dark;" +
 		"var w=window.innerWidth||800;if(w<672)p=Object.assign({},p,{fontSize:Math.max(8,Math.floor(w/48))});" +
-		"window.__sipConfig={appearance:p};" +
+		"var e=q.get('embed')==='1'&&window.parent!==window;" +
+		"if(e)document.documentElement.classList.add('embed');" +
+		"window.__sipConfig=e?{appearance:p,mobileKeyBar:false}:{appearance:p};" +
 		"try{if(!localStorage.getItem('sip-web-settings'))localStorage.setItem('sip-web-settings',JSON.stringify({transport:'websocket'}))}catch(e){}" +
 		"document.documentElement.style.background=p.theme.background;})();"
 }
@@ -28,7 +89,7 @@ func config() string {
 var ansiNames = []string{"black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
 	"brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"}
 
-func appearance(theme string) map[string]any {
+func appearance(theme, title string) map[string]any {
 	bg, fg, ansi := app.Palette(theme)
 	t := map[string]string{"background": bg, "foreground": fg, "cursor": fg, "cursorAccent": bg,
 		"selectionBackground": mix(bg, fg, 0.3)}
@@ -44,12 +105,12 @@ func appearance(theme string) map[string]any {
 		"--sip-error": ansi[1], "--sip-cursor": fg, "--sip-surface": mix(bg, fg, 0.12),
 		"--sip-bg-rgb": fmt.Sprintf("%d, %d, %d", r, g, b), "--sip-bar-bg-rgb": fmt.Sprintf("%d, %d, %d", dr, dg, db),
 	}
-	return map[string]any{"theme": t, "chrome": chrome, "title": "tuios/ui gallery", "cursorStyle": "bar"}
+	return map[string]any{"theme": t, "chrome": chrome, "title": title, "cursorStyle": "bar"}
 }
 
 func rgb(hex string) (int, int, int) {
 	var r, g, b int
-	fmt.Sscanf(hex, "#%02x%02x%02x", &r, &g, &b)
+	_, _ = fmt.Sscanf(hex, "#%02x%02x%02x", &r, &g, &b)
 	return r, g, b
 }
 

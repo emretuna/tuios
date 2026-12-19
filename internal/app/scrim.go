@@ -8,6 +8,7 @@ import (
 
 	"github.com/Gaurav-Gosain/tuios/internal/chromekit"
 	"github.com/Gaurav-Gosain/tuios/internal/config"
+	"github.com/Gaurav-Gosain/tuios/internal/overlay"
 	"github.com/Gaurav-Gosain/tuios/internal/theme"
 	"tuios.dev/vt"
 )
@@ -46,6 +47,7 @@ var modalOverlays = [...]modalOverlay{
 	{id: "quit", open: func(m *OS) bool { return m.ShowQuitMenu }, scrim: true},
 	{id: "sessionclose", open: func(m *OS) bool { return m.ShowSessionClose }, scrim: true},
 	{id: overlayKindRestart, open: func(m *OS) bool { return m.DaemonRestartOpen() }, scrim: true},
+	{id: overlayKindUpgradeOffer, open: func(m *OS) bool { return m.UpgradeOfferOpen() }, scrim: true},
 	{id: "filedialog", open: func(m *OS) bool { return m.FilePromptOpen() }, scrim: true},
 	{id: "worktreeprompt", open: func(m *OS) bool { return m.WorktreePromptOpen() }, scrim: true},
 	{id: overlayKindCopyDialog, open: func(m *OS) bool { return m.CopyDialogOpen() }, scrim: true},
@@ -94,6 +96,10 @@ func (m *OS) applyScrim(canvas *frameCanvas, dim int) {
 }
 
 func (m *OS) applyScrimIn(canvas *frameCanvas, area image.Rectangle, dim int) {
+	m.applyScrimAt(canvas, area, dim, config.SpotlightLevels-1)
+}
+
+func (m *OS) applyScrimAt(canvas *frameCanvas, area image.Rectangle, dim int, level uint8) {
 	area = area.Intersect(canvas.Bounds())
 	if area.Empty() {
 		return
@@ -110,7 +116,6 @@ func (m *OS) applyScrimIn(canvas *frameCanvas, area image.Rectangle, dim int) {
 		s.syncLevels(dim)
 		s.run.have = false
 	}
-	const level = config.SpotlightLevels - 1
 	for _, line := range canvas.Lines[area.Min.Y:area.Max.Y] {
 		for x := area.Min.X; x < min(area.Max.X, len(line)); x++ {
 			cell := &line[x]
@@ -136,7 +141,6 @@ func scrimDesat(dim int) float64 {
 
 const (
 	scrimDesatMax  = 90
-	shadowDim      = 45
 	shadowDimLight = 14
 )
 
@@ -145,17 +149,13 @@ func (m *OS) dropShadow(canvas *frameCanvas, r image.Rectangle) {
 	if r.Empty() || theme.Depth() == chromekit.Depth16 || r.Max.X >= area.Max.X && r.Max.Y >= area.Max.Y {
 		return
 	}
-	if r.Dx() >= area.Dx() && r.Dy() >= area.Dy()-1 {
+	if r.Dx() >= area.Dx() && r.Dy() >= area.Dy()-1 || m.scrimToward() == nil {
 		return
 	}
 	s := &m.motion.shadow
 	s.noFaint = true
 	s.syncGround()
-	if m.scrimToward() != nil {
-		s.syncLevels(shadowDimLight)
-	} else {
-		s.syncLevels(shadowDim)
-	}
+	s.syncLevels(shadowDimLight)
 	s.run.have = false
 	const level = config.SpotlightLevels - 1
 	x := r.Max.X
@@ -232,7 +232,7 @@ func (m *OS) scrimToward() color.Color {
 
 func (m *OS) scrimDialogGround(canvas *frameCanvas, r image.Rectangle, dim int) {
 	r = r.Intersect(canvas.Bounds())
-	if r.Empty() || dim <= 0 || theme.Depth() == chromekit.Depth16 {
+	if r.Empty() || dim <= 0 || theme.Depth() == chromekit.Depth16 || overlay.Raised(theme.UI()) {
 		return
 	}
 	corner := canvas.Lines[r.Min.Y]

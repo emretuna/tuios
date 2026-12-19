@@ -19,12 +19,10 @@ func init() {
 
 var (
 	ovRun     = ui.DefineSlot("gallery.run", ui.Spec{Bg: ui.Fill, Fg: ui.Ink})
-	ovOk      = ui.DefineSlot("gallery.ok", ui.Spec{Bg: ui.Fill, Fg: ui.Text, Tone: ui.Success})
-	ovBad     = ui.DefineSlot("gallery.bad", ui.Spec{Bg: ui.Fill, Fg: ui.Text, Tone: ui.Danger})
-	ovBusy    = ui.DefineSlot("gallery.busy", ui.Spec{Bg: ui.Fill, Fg: ui.Text, Tone: ui.Info})
+	ovOk      = ui.DefineSlot("gallery.ok", ui.Spec{Bg: ui.Fill, Fg: ui.Mark, Tone: ui.Success})
+	ovBad     = ui.DefineSlot("gallery.bad", ui.Spec{Bg: ui.Fill, Fg: ui.Mark, Tone: ui.Danger})
+	ovBusy    = ui.DefineSlot("gallery.busy", ui.Spec{Bg: ui.Fill, Fg: ui.Mark, Tone: ui.Info})
 	ovLabel   = ui.DefineSlot("gallery.label", ui.Spec{Bg: ui.Rest, Fg: ui.Muted})
-	ovField   = ui.DefineSlot("gallery.field", ui.Spec{Bg: ui.Down, Fg: ui.Ink})
-	ovCaret   = ui.DefineSlot("gallery.caret", ui.Spec{Bg: ui.Down, Fg: ui.Text, Tone: ui.Accent})
 	openedAt  = ShotTime.Add(-time.Second)
 	runRows   = [][3]string{{"e2e/tui", "main", "passed"}, {"unit", "fix/focus-ring", "passed"}, {"lint", "feat/kit-tokens", "running"}, {"bench", "perf/cell-encode", "passed"}, {"e2e/tui", "fix/palette-hover", "failed"}, {"size", "main", "passed"}, {"unit", "fix/header-focus-ring-when-pane-closes", "passed"}}
 	fileRows  = []string{"ui", "  kit", "    list.go", "    palette.go", "    dialog.go", "    old_menu.go", "  token", "cell", "go.mod"}
@@ -73,13 +71,16 @@ func backdrop(f *ui.Frame, r cell.Rect) (runs, files cell.Rect) {
 }
 
 type dialogDemo struct {
-	d   kit.Dialog
-	sel kit.Select
-	now time.Time
+	d    kit.Dialog
+	name kit.Input
+	sel  kit.Select
+	now  time.Time
 }
 
 func newDialogDemo() Demo {
 	d := &dialogDemo{}
+	d.name = kit.Input{ID: hit.Key("gallery.dialog.name"), Name: "name", Icon: '›'}
+	d.name.SetValue("fix-focus-ring")
 	d.sel = kit.Select{ID: hit.Key("gallery.model"), Options: []string{"opus", "sonnet", "haiku"}}
 	d.d = kit.Dialog{
 		ID:      hit.Key("gallery.dialog"),
@@ -98,15 +99,11 @@ func newDialogDemo() Demo {
 
 func (d *dialogDemo) body(f *ui.Frame, r cell.Rect) {
 	f.Text(r.X, r.Y, "Name", f.Style(ovLabel, 0), r.W)
-	fr := cell.Rect{X: r.X, Y: r.Y + 2, W: r.W, H: 1}
-	st := f.Style(ovField, 0)
-	f.Fill(fr, st)
-	f.Lips(fr, token.Raised)
-	f.Set(fr.X+1, fr.Y, '›', f.Style(ovCaret, 0))
-	n := f.Text(fr.X+3, fr.Y, "fix-focus-ring", st, r.W-4)
+	var st token.State
 	if d.d.Focus == 0 {
-		f.Set(fr.X+3+n, fr.Y, '▏', f.Style(ovCaret, 0))
+		st = token.Focused
 	}
+	d.name.Draw(f, cell.Rect{X: r.X, Y: r.Y + 2, W: r.W, H: 1}, st)
 	f.Text(r.X, r.Y+4, "Model", f.Style(ovLabel, 0), r.W)
 	d.sel.Focused = d.d.Focus == 1
 	d.sel.Draw(f, cell.Rect{X: r.X, Y: r.Y + 6, W: r.W, H: 1})
@@ -120,12 +117,21 @@ func (d *dialogDemo) Update(ev ui.Event) ui.Action {
 		}
 		return ui.Action{}
 	}
+	if d.d.Focus == 0 && !d.sel.IsOpen() && ev.Kind == ui.KeyEvent && !ev.Is("tab", "shift+tab", "esc", "enter") {
+		if a := d.name.Update(ev); a.Used() {
+			return ui.Action{Kind: ui.Handled}
+		}
+	}
 	if d.sel.IsOpen() || (d.d.Focus == 1 && ev.Kind == ui.KeyEvent && !ev.Is("tab", "shift+tab", "esc")) {
 		if a := d.sel.Update(ev); a.Used() {
 			return ui.Action{Kind: ui.Handled}
 		}
 	}
 	if ev.Kind == ui.MouseEvent {
+		if a := d.name.Update(ev); a.Used() {
+			d.d.Focus = 0
+			return ui.Action{Kind: ui.Handled}
+		}
 		if a := d.sel.Update(ev); a.Used() {
 			return ui.Action{Kind: ui.Handled}
 		}
@@ -230,7 +236,7 @@ func newPaletteDemo() Demo {
 
 func (d *paletteDemo) Update(ev ui.Event) ui.Action {
 	if !d.p.IsOpen() {
-		if ev.Is("ctrl+k", "o") {
+		if ev.Is("o") {
 			d.p.SetQuery("")
 			d.p.Open(d.now)
 			return ui.Action{Kind: ui.Handled}
@@ -255,12 +261,32 @@ func (d *paletteDemo) Draw(f *ui.Frame, r cell.Rect) {
 }
 
 type toastsDemo struct {
-	t    kit.Toasts
-	tip  kit.Tip
-	at   cell.Rect
-	now  time.Time
-	n    int
-	move bool
+	t     kit.Toasts
+	tip   kit.Tip
+	at    cell.Rect
+	now   time.Time
+	n     int
+	move  bool
+	shown []shownToast
+}
+
+type shownToast struct {
+	id    int
+	until time.Time
+}
+
+func (d *toastsDemo) room() {
+	live := d.shown[:0]
+	for _, s := range d.shown {
+		if s.until.IsZero() || d.now.Before(s.until) {
+			live = append(live, s)
+		}
+	}
+	d.shown = live
+	for len(d.shown) >= kit.MaxToasts {
+		d.t.Dismiss(d.now, d.shown[0].id)
+		d.shown = d.shown[1:]
+	}
 }
 
 var demoToasts = []kit.Toast{
@@ -272,11 +298,12 @@ var demoToasts = []kit.Toast{
 
 func newToastsDemo() Demo {
 	d := &toastsDemo{t: kit.Toasts{ID: hit.Key("gallery.toasts")}}
-	for i, t := range demoToasts {
+	for i, t := range demoToasts[:kit.MaxToasts] {
 		t.ID, t.For = i, -1
 		d.t.Push(openedAt, t)
+		d.shown = append(d.shown, shownToast{id: i})
 	}
-	d.n = len(demoToasts)
+	d.n = kit.MaxToasts
 	return d
 }
 
@@ -293,12 +320,20 @@ func (d *toastsDemo) Update(ev ui.Event) ui.Action {
 		t := demoToasts[d.n%len(demoToasts)]
 		t.ID = d.n
 		d.n++
+		d.room()
 		d.t.Push(d.now, t)
+		d.shown = append(d.shown, shownToast{id: t.ID, until: d.now.Add(5 * time.Second)})
 		return ui.Action{Kind: ui.Handled}
 	}
 	switch a := d.t.Update(ev); a.Kind {
 	case ui.Activate, ui.Dismiss:
 		d.t.Dismiss(d.now, a.Index)
+		for i, s := range d.shown {
+			if s.id == a.Index {
+				d.shown = append(d.shown[:i], d.shown[i+1:]...)
+				break
+			}
+		}
 		return ui.Action{Kind: ui.Handled}
 	default:
 		return a

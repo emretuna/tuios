@@ -226,6 +226,7 @@ type OS struct {
 	daemonReconnectGen int
 	daemonWaiting      atomic.Bool
 	restart            daemonRestart
+	upgradeOffer       upgradeOffer
 	// RestartExec is set with ExitRestarted: what the entry point runs to
 	// bring the client back. RestartFailure is set with ExitRestartFailed.
 	RestartExec    *RestartExec
@@ -237,6 +238,7 @@ type OS struct {
 	// See upgrade_follow.go.
 	UpgradeExec      *UpgradeExec
 	followedUpgrade  string
+	caughtUp         bool
 	upgradeAnnounced bool
 	followUpgrades   bool
 	calm             calmState
@@ -388,6 +390,8 @@ type OS struct {
 	diagramsTold           map[string]bool
 	pluginCells            map[string]session.PluginCell
 	dockEngine             *dockengine.Engine
+	dockHelpHits           []dockCustomHit
+	hoverHelp              hoverHelpState
 	// RemoteCommandChan carries a verb the daemon routed to this client, for
 	// the hosts that cannot Send into the program directly. See dock_remote.go.
 	RemoteCommandChan chan RemoteCommandMsg
@@ -460,6 +464,7 @@ type OS struct {
 		w, h int
 	}
 	directHold             paneHold
+	direct                 paneDirect
 	keepHostPictures       atomic.Bool
 	quietFrame             bool
 	tickStats              tickStats
@@ -498,6 +503,8 @@ type OS struct {
 	canvasIsFrame          bool
 	separatorMemo          separatorMemo
 	layerCells             map[string]*cellLayer
+	kit                    kitLayers
+	kitPalette             kitPaletteState
 	composeGen             uint64
 	keepLayerCells         bool
 	composeScratch         []composedLayer
@@ -1442,6 +1449,10 @@ type OS struct {
 	sidebarDrawingWidth     int
 	railStandalone          *railStandaloneFrame
 	railViewSession         string
+	railHost                RailHost
+	railFilesDir            string
+	railFilesPin            string
+	railNote                string
 	sidebarDrawingEdge      sidebarEdge
 	railCustomSecond        railCustomState
 	sidebarTitles           map[string]railTitleEntry
@@ -1528,6 +1539,7 @@ type OS struct {
 	forceTerminalMode    bool
 	layoutInstant        bool
 	msgClock             time.Time
+	clock                func() time.Time
 
 	sessionUnarranged bool
 }
@@ -1589,9 +1601,9 @@ type NotifTarget struct {
 	// ClipboardAsk, when set, names a pane's clipboard write that waits for
 	// the user: activating the message allows it. See clipboard_osc52.go.
 	ClipboardAsk uint64
-	// DaemonRestart marks the version notice: activating it opens the
-	// restart dialog. See warnOnBuildMismatch.
-	DaemonRestart bool
+	// DaemonUpgrade marks the version notice that offers an upgrade:
+	// activating it opens the upgrade dialog. See upgrade_offer.go.
+	DaemonUpgrade bool
 	// AgentInstall names the harness of an integration notice: activating
 	// the message asks to install or update that integration, then does it
 	// the way the Agents tab's action row does. See installFromNotice.
@@ -1706,7 +1718,6 @@ func (m *OS) SwitchToSession(targetSession string) error {
 }
 
 func (m *OS) rebuildForSession(state *session.SessionState, savedWidth, savedHeight int) {
-	hadPane := len(m.Windows) > 0 && m.FocusedWindow >= 0
 	m.pruneTMLViews(state)
 	for _, w := range m.Windows {
 		if w.DaemonMode && w.PTYID != "" {
@@ -1761,9 +1772,6 @@ func (m *OS) rebuildForSession(state *session.SessionState, savedWidth, savedHei
 	}
 	m.Width = savedWidth
 	m.Height = savedHeight
-	if !hadPane && len(m.Windows) > 0 && m.FocusedWindow >= 0 {
-		m.ChooseMode(TerminalMode, ModeCauseRestore)
-	}
 
 	m.rehydrateWindows()
 	m.TriggerAltScreenRedraws()

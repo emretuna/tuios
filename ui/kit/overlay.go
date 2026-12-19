@@ -58,7 +58,12 @@ func (o *Overlay) frame(f *ui.Frame) motion.Frame {
 	if !o.p.Visible(f.Now) && o.opened {
 		return motion.Frame{Pos: 1, Alpha: 1}
 	}
-	return f.Motion.Mover(o.p.Value(f.Now))
+	v := o.p.Value(f.Now)
+	m := f.Motion.Mover(v)
+	if f.Motion == motion.Full {
+		m.Alpha = min(1, v*1.5)
+	}
+	return m
 }
 
 func rise(m motion.Frame) int {
@@ -80,6 +85,29 @@ func surface(f *ui.Frame, r cell.Rect) ui.Ctx {
 	f.Shadow(r)
 	f.Clip(r)
 	return prev
+}
+
+func panel(f *ui.Frame, r cell.Rect) ui.Ctx {
+	if f.Flat() {
+		return Card(f, r, token.Overlay)
+	}
+	prev := f.On(token.Overlay, 0)
+	st := f.Style(ui.Surface, 0)
+	f.Fill(r, st)
+	floatLips(f, r, f.Buf.Tab.StyleOf(st).Bg)
+	return prev
+}
+
+func lipBelow(f *ui.Frame, r cell.Rect, fill cell.Color) {
+	y := r.Y + r.H
+	if y < 0 || y >= f.Buf.H {
+		return
+	}
+	tab := f.Buf.Tab
+	for x := max(r.X, 0); x < r.X+r.W && x < f.Buf.W; x++ {
+		under := tab.StyleOf(f.Buf.At(x, y).Style).Bg
+		f.Buf.Set(x, y, cell.Cell{Rune: uint32(f.Glyph.LipBottom), Width: 1, Style: tab.Style(cell.Style{Fg: fill, Bg: under})})
+	}
 }
 
 func floatLips(f *ui.Frame, r cell.Rect, fill cell.Color) {
@@ -184,7 +212,9 @@ func (fd *fader) end(f *ui.Frame, alpha float64) {
 			a, b := tab.StyleOf(was.Style), tab.StyleOf(now.Style)
 			out := b
 			out.Bg = blend(f, a.Bg, b.Bg, alpha, cv)
-			if alpha < 0.5 && !was.IsBlank() {
+			if was.Rune == now.Rune && was.Width == now.Width && was.Flags == now.Flags {
+				out.Fg = blend(f, a.Fg, b.Fg, alpha, ink)
+			} else if alpha < 0.5 && !was.IsBlank() {
 				out.Fg = blend(f, a.Fg, b.Bg, alpha*2, ink)
 				now.Rune, now.Width, now.Flags = was.Rune, was.Width, was.Flags
 			} else {

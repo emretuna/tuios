@@ -16,6 +16,7 @@ var (
 	tableSort  = ui.DefineSlot("table.head.sorted", ui.Spec{Bg: ui.Fill, Fg: ui.Ink})
 	tableArrow = ui.DefineSlot("table.head.arrow", ui.Spec{Bg: ui.Fill, Fg: ui.Text, Tone: ui.Accent})
 	tableEdge  = ui.DefineSlot("table.head.edge", ui.Spec{Bg: ui.Fill, Fg: ui.Strong})
+	tableRule  = ui.DefineSlot("table.head.rule", ui.Spec{Bg: ui.Fill, Fg: ui.Border})
 	tableRow   = ui.DefineSlot("table.row", ui.Spec{Bg: ui.Fill, Fg: ui.Ink})
 	tableMuted = ui.DefineSlot("table.row.muted", ui.Spec{Bg: ui.Fill, Fg: ui.Muted})
 	tableFaint = ui.DefineSlot("table.row.faint", ui.Spec{Bg: ui.Fill, Fg: ui.Faint})
@@ -62,8 +63,9 @@ type Table[T any] struct {
 	ID hit.ID
 	// Focused draws the focus bar and the stronger selection.
 	Focused bool
-	// Cursor is the selected row, in the shown order. Col is the column
-	// that s sorts and left and right move.
+	// Cursor is the selected row, in the shown order. A Cursor of -1
+	// selects no row until a key moves it. Col is the column that s sorts
+	// and left and right move.
 	Cursor, Col int
 	// Sort is the sorted column plus one. Zero is the model's order.
 	Sort int
@@ -71,6 +73,8 @@ type Table[T any] struct {
 	Desc bool
 	// Scroll is the body's scroll state.
 	Scroll behavior.Scroll
+	// Rule draws a hairline under the column heads.
+	Rule bool
 
 	order           []int
 	sortedLen       int
@@ -112,11 +116,13 @@ func (t *Table[T]) sorted() bool {
 	if n == t.sortedLen && key == t.sortedKey {
 		return false
 	}
-	cur := t.Index(t.Cursor)
+	cur, none := t.Index(t.Cursor), t.Cursor < 0
 	t.sortedLen, t.sortedKey = n, key
 	if t.Sort <= 0 || t.Sort > len(t.Columns) || t.Columns[t.Sort-1].Compare == nil {
 		t.order = nil
-		t.Cursor = min(max(cur, 0), max(n-1, 0))
+		if !none {
+			t.Cursor = min(max(cur, 0), max(n-1, 0))
+		}
 		return true
 	}
 	t.order = slices.Grow(t.order[:0], n)[:n]
@@ -131,7 +137,9 @@ func (t *Table[T]) sorted() bool {
 		}
 		return c
 	})
-	t.Cursor = max(slices.Index(t.order, cur), 0)
+	if !none {
+		t.Cursor = max(slices.Index(t.order, cur), 0)
+	}
 	return true
 }
 
@@ -206,6 +214,13 @@ func (t *Table[T]) Draw(f *ui.Frame, r cell.Rect) {
 	pad, gap := 2, 2
 	t.head = cell.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}
 	t.body = cell.Rect{X: r.X, Y: r.Y + 1, W: r.W, H: r.H - 1}
+	if t.Rule && r.H > 2 {
+		t.body.Y, t.body.H = r.Y+2, r.H-2
+		rs, rr := f.Style(tableRule, 0), glyph(f).rule
+		for x := r.X + pad; x < r.X+r.W-pad; x++ {
+			f.Set(x, r.Y+1, rr, rs)
+		}
+	}
 	t.Scroll.SetSize(n, t.body.H)
 	if resorted {
 		t.Scroll.Reveal(t.Cursor, 1)

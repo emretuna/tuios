@@ -54,7 +54,7 @@ async function tour(req, env, url) {
           timer = setTimeout(step, PAGE_MS);
           return;
         }
-        c.enqueue(enc.encode(`\x1b[0m\x1b[?25h\r\n\r\nTry it live in a browser: https://${url.host}\r\n\r\n`));
+        c.enqueue(enc.encode(`\x1b[0m\x1b[?25h\r\n\r\nTry it live in a browser: https://${url.host}\r\nWrite TML in the playground: https://${url.host}/play\r\n\r\n`));
         c.close();
       };
       step();
@@ -79,8 +79,9 @@ export default {
     if (url.pathname !== "/") return res;
     const out = new Response(res.body, res);
     out.headers.set("vary", "User-Agent, Accept");
-    out.headers.set("content-security-policy", "frame-ancestors 'self'");
-    out.headers.set("x-frame-options", "SAMEORIGIN");
+    // The docs at tuios.dev show the gallery in a frame. localhost is for a
+    // docs server on a laptop.
+    out.headers.set("content-security-policy", "frame-ancestors 'self' https://tuios.dev http://localhost:*");
     return out;
   },
 };

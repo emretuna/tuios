@@ -917,6 +917,13 @@ type Settings struct {
 	// Read it through GetZoomSize, never directly.
 	ZoomSize int `opt:"appearance.zoom_size"`
 
+	// ZoomPeekColumns is the least a neighbour shows on each side of a zoomed
+	// pane, in cells, when the zoom leaves room at the edges. 0 keeps no
+	// peek.
+	//
+	// Read it through GetZoomPeekColumns, never directly.
+	ZoomPeekColumns int `opt:"appearance.zoom_peek_columns"`
+
 	// WindowButtonZoom draws the third title bar control on a tiled pane, where
 	// it toggles the zoom.
 	//
@@ -1003,6 +1010,10 @@ type Settings struct {
 	WindowChromeBackground string `opt:"appearance.window_chrome_background"`
 	DockBackground         string `opt:"appearance.dock_background"`
 	SidebarBackground      string `opt:"appearance.sidebar.background"`
+
+	// WelcomeLogo is ASCII art the empty-workspace splash shows instead of the
+	// built-in TUIOS art. Empty keeps the built-in art.
+	WelcomeLogo string `opt:"appearance.welcome_logo"`
 
 	// SidebarCursorBackground is the ground of the rail's cursor row while
 	// the rail has the keyboard. Empty keeps the palette's Surface. It is
@@ -1242,6 +1253,7 @@ func DefaultSettings() Settings {
 		ScrollColumnWidth:           ScrollColumnWidthDefault,
 		ScrollColumnMax:             ScrollColumnWidthMax,
 		ZoomSize:                    ZoomSizeDefault,
+		ZoomPeekColumns:             ZoomPeekColumnsDefault,
 		AnimationSpeed:              AnimationSpeedDefault,
 		ThemeTransition:             ThemeTransitionNone,
 		ThemeTransitionMs:           ThemeTransitionMsDefault,

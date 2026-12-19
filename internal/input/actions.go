@@ -176,6 +176,7 @@ func (d *ActionDispatcher) registerHandlers() {
 	d.Register("enter_terminal_mode", handleEnterTerminalMode)
 	d.Register("enter_window_mode", handleEnterWindowMode)
 	d.Register("toggle_help", handleToggleHelp)
+	d.Register(config.ActionToggleHoverHelp, handleToggleHoverHelp)
 	d.Register("open_settings", handleOpenSettings)
 	d.Register("open_keybind_presets", func(_ tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
 		o.OpenKeybindPresets()
@@ -519,11 +520,11 @@ func handleSnapRight(_ tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
 }
 
 func snapNeedsTilingOff(o *app.OS, what string) {
-	o.ShowNotification(what+" needs tiling off", "info", o.Settings.NotificationDuration)
+	o.ShowNotification(what+" needs tiling off or a floating pane", "info", o.Settings.NotificationDuration)
 }
 
 func handleSnapFullscreen(_ tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
-	if o.AutoTiling {
+	if !o.CanSnapFocused() {
 		snapNeedsTilingOff(o, "Fullscreen")
 		return o, nil
 	}
@@ -534,7 +535,7 @@ func handleSnapFullscreen(_ tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
 }
 
 func handleUnsnap(_ tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
-	if o.AutoTiling {
+	if !o.CanSnapFocused() {
 		snapNeedsTilingOff(o, "Unsnap")
 		return o, nil
 	}
@@ -546,8 +547,8 @@ func handleUnsnap(_ tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
 
 func makeSnapCornerHandler(corner app.SnapQuarter) ActionHandler {
 	return func(_ tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
-		if o.AutoTiling {
-			o.ShowNotification("Corner snapping needs tiling off", "info", o.Settings.NotificationDuration)
+		if !o.CanSnapFocused() {
+			snapNeedsTilingOff(o, "Corner snapping")
 			return o, nil
 		}
 		if len(o.Windows) > 0 && o.FocusedWindow >= 0 {

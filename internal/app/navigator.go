@@ -53,6 +53,7 @@ type navPane struct {
 	lower       []string
 	Styled      []string
 	TextSkipped bool
+	Stays       string
 }
 
 func (p *navPane) setText(text []string) {
@@ -74,6 +75,8 @@ type navSession struct {
 	Count          int
 	Scratch        int
 	Shell          string
+	Bound          int
+	Shown          int
 }
 
 func (s *navSession) key() string { return s.Host + "\x00" + s.Name }
@@ -136,6 +139,17 @@ type navigatorState struct {
 	cancel    context.CancelFunc
 	layout    string
 	typeFirst bool
+	mark      *navMark
+	mover     navMover
+	notice    string
+	moving    bool
+	undo      []navUndo
+
+	deep       map[string]string
+	deepQuery  string
+	deepGen    uint64
+	deepCancel context.CancelFunc
+	pendingCmd tea.Cmd
 }
 
 // NavigatorLoadedMsg is the answer of a detail load.
@@ -227,7 +241,10 @@ func (m *OS) CloseNavigator() {
 	if m.navigator.cancel != nil {
 		m.navigator.cancel()
 	}
-	m.navigator = navigatorState{gen: m.navigator.gen}
+	if m.navigator.deepCancel != nil {
+		m.navigator.deepCancel()
+	}
+	m.navigator = navigatorState{gen: m.navigator.gen, deepGen: m.navigator.deepGen}
 	m.MarkAllDirty()
 }
 
@@ -309,7 +326,7 @@ func (m *OS) navigatorCurrentSession() navSession {
 	if name == "" {
 		name = "local"
 	}
-	s := navSession{Name: name, Title: name, Current: true, WorkspaceNames: map[int]string{}, Shell: m.navClientShell()}
+	s := navSession{Name: name, Title: name, Current: true, WorkspaceNames: map[int]string{}, Shell: m.navClientShell(), Bound: m.NumWorkspaces, Shown: m.CurrentWorkspace}
 	maps.Copy(s.WorkspaceNames, m.WorkspaceNames)
 	for i, w := range m.Windows {
 		if w != nil && w.IsScratch {
@@ -335,6 +352,7 @@ func (m *OS) navigatorCurrentSession() navSession {
 			Harness:    w.AgentHarness,
 			DoneSeen:   seen,
 			Subagents:  w.AgentSubagents,
+			Stays:      navStays(w.Host, w.Kind, w.PTYID, w.IsPopup),
 		})
 		s.Panes[len(s.Panes)-1].setText(navScreenText(w, navTextLines))
 	}
@@ -597,6 +615,10 @@ func navLoadSession(ctx context.Context, c *session.VerbClient, host, name strin
 			Scratch    bool   `json:"scratch"`
 			AgentState string `json:"agent_state"`
 			Harness    string `json:"agent_harness"`
+			Host       string `json:"host"`
+			Kind       string `json:"kind"`
+			PTY        string `json:"pty_id"`
+			Popup      bool   `json:"popup"`
 		} `json:"windows"`
 	}
 	if jsonx.Unmarshal(raw, &list) != nil {
@@ -615,6 +637,7 @@ func navLoadSession(ctx context.Context, c *session.VerbClient, host, name strin
 		s.Panes = append(s.Panes, navPane{
 			ID: w.ID, Name: w.Display, Title: w.Title, Cwd: w.Cwd, Command: w.Command, Cmdline: w.Cmdline,
 			Workspace: w.Workspace, Focused: w.ID == list.Focused, AgentState: state, Harness: w.Harness,
+			Stays: navStays(w.Host, w.Kind, w.PTY, w.Popup),
 		})
 	}
 	s.Count = len(s.Panes)
@@ -624,9 +647,12 @@ func navLoadSession(ctx context.Context, c *session.VerbClient, host, name strin
 	}
 	{
 		var info struct {
-			Names map[string]string `json:"workspace_names"`
+			Names   map[string]string `json:"workspace_names"`
+			Bound   int               `json:"num_workspaces"`
+			Current int               `json:"current_workspace"`
 		}
 		if jsonx.Unmarshal(raw, &info) == nil {
+			s.Bound, s.Shown = info.Bound, info.Current
 			for k, v := range info.Names {
 				if n, err := strconv.Atoi(k); err == nil {
 					s.WorkspaceNames[n] = v
@@ -828,6 +854,12 @@ func (m *OS) navigatorSearchRows() []navRow {
 				}
 				break
 			}
+			if !found {
+				if snip, ok := m.navDeepSnippet(q, s, &s.Panes[pi]); ok {
+					row.Snippet = snip
+					found = true
+				}
+			}
 			if found {
 				hits = append(hits, scored{row, best})
 			}
@@ -853,6 +885,7 @@ func (m *OS) NavigatorMove(delta int) {
 		return
 	}
 	m.navigator.list.Move(delta, n, m.navigatorVisibleRows(), m.listWraps(), nil)
+	m.navigatorQuietNotice()
 	m.MarkAllDirty()
 }
 
@@ -860,6 +893,7 @@ func (m *OS) NavigatorMove(delta int) {
 func (m *OS) NavigatorSelect(i int) {
 	if i >= 0 && i < m.NavigatorRowCount() {
 		m.navigator.list.Cursor = i
+		m.navigatorQuietNotice()
 		m.MarkAllDirty()
 	}
 }
@@ -944,6 +978,7 @@ func (m *OS) NavigatorPaste(s string) {
 }
 
 func (m *OS) navigatorRefiltered() {
+	m.navigatorDeepSchedule()
 	m.navigator.list.Cursor, m.navigator.list.Scroll = 0, 0
 	if !m.navSearch() {
 		m.navigatorCursorToCurrent()
@@ -992,6 +1027,70 @@ func (m *OS) NavigatorClickFolds(i int) bool {
 	}
 	m.navigator.list.Cursor = i
 	m.NavigatorToggle()
+	return true
+}
+
+// NavigatorCloseSelected asks to close the row under the cursor: a session on
+// the attached machine, or a pane or a workspace of the attached session. It
+// opens the close dialog, which counts what the close takes down and asks
+// first, as the rail's close does.
+func (m *OS) NavigatorCloseSelected() tea.Cmd {
+	rows := m.navigatorRows()
+	i := m.navigator.list.Cursor
+	if i < 0 || i >= len(rows) {
+		return nil
+	}
+	r := rows[i]
+	s := m.navigator.sessions[r.Session]
+	note := func(msg string) { m.ShowNotification(msg, "info", m.Settings.NotificationDuration) }
+	if s.Host != "" && s.Host != m.attachedMachine() {
+		note("Attach to that machine to close its sessions.")
+		return nil
+	}
+	switch r.Kind {
+	case navRowSession:
+		m.CloseNavigator()
+		if s.Current {
+			return m.OpenSessionClose()
+		}
+		return m.OpenSessionCloseFor(s.Name)
+	case navRowWorkspace:
+		if !s.Current {
+			note("Switch to the session to close its workspace.")
+			return nil
+		}
+		if len(m.workspacePanes(r.Workspace)) == 0 {
+			return nil
+		}
+		m.CloseNavigator()
+		m.SessionCloseWorkspace = r.Workspace
+		return m.OpenSessionClose()
+	case navRowPane:
+		if !s.Current {
+			note("Switch to the session to close its pane.")
+			return nil
+		}
+		w := m.windowIndexByID(s.Panes[r.Pane].ID)
+		if w < 0 {
+			return nil
+		}
+		m.CloseNavigator()
+		m.OpenSessionCloseForWindow(w)
+	}
+	return nil
+}
+
+// NavigatorQuickKey goes to the visible row that key names, as tmux's
+// choose-tree does with its row numbers, and reports whether key is one.
+func (m *OS) NavigatorQuickKey(key string) bool {
+	i := navQuickRow(key)
+	if i < 0 {
+		return false
+	}
+	m.navigator.list.Fit(len(m.navigatorRows()), m.navigatorVisibleRows())
+	if row := m.navigator.list.Scroll + i; row < len(m.navigatorRows()) {
+		m.NavigatorActivate(row)
+	}
 	return true
 }
 

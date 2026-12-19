@@ -3,6 +3,7 @@ package app
 import (
 	"image/color"
 	"math"
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -12,8 +13,8 @@ import (
 
 	"github.com/Gaurav-Gosain/tuios/internal/chromekit"
 	"github.com/Gaurav-Gosain/tuios/internal/diffview"
-	"github.com/Gaurav-Gosain/tuios/internal/markdown"
 	"github.com/Gaurav-Gosain/tuios/internal/plural"
+	"tuios.dev/ui/markdown"
 )
 
 const ckCodeLexMax = 8 << 10
@@ -256,14 +257,18 @@ func ckLinkTarget(u string) string {
 	if len(u) > 2048 {
 		return ""
 	}
+	path := strings.HasPrefix(u, "/")
 	lower := strings.ToLower(u)
-	if !strings.HasPrefix(lower, "https://") && !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "mailto:") {
+	if !path && !strings.HasPrefix(lower, "https://") && !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "mailto:") {
 		return ""
 	}
 	for _, r := range u {
-		if r <= ' ' || r >= 0x7f && r < 0xa0 || r == utf8.RuneError {
+		if r < ' ' || r == ' ' && !path || r >= 0x7f && r < 0xa0 || r == utf8.RuneError {
 			return ""
 		}
+	}
+	if path {
+		return (&url.URL{Scheme: "file", Path: u}).String()
 	}
 	return u
 }

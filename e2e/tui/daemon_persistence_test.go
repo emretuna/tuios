@@ -125,7 +125,7 @@ func TestDetachAndReattachKeepsScrollback(t *testing.T) {
 	if err := second.SendKeys(tuitest.Ctrl('b'), "["); err != nil {
 		t.Fatalf("enter copy mode: %v", err)
 	}
-	if err := second.WaitForText("y yank", uiTimeout); err != nil {
+	if err := waitHint(second, "y yank", uiTimeout); err != nil {
 		t.Fatalf("copy mode never opened: %v\n%s", err, second.Snapshot())
 	}
 	if err := second.SendKeys("g", "g"); err != nil {
@@ -283,14 +283,16 @@ func copyExecutable(t *testing.T, src, dst string) {
 	}
 }
 
-// TestRestartTheDaemonFromTheVersionNotice is the restart from the app, end to
+// TestRestartTheDaemonFromThePalette is the restart from the app, end to
 // end, against real builds.
 //
 // A daemon of this build holds a session with two panes: one printed numbered
 // lines, the other runs sleep. A client of a second build attaches from a path
 // of its own, so the dock shows the version notice. Then a third build is
-// renamed onto the client's path, the way an update replaces a binary. A click
-// on the notice opens the dialog, which has to name the program that stops.
+// renamed onto the client's path, the way an update replaces a binary. The
+// palette row "Restart the daemon" opens the dialog, which has to name the
+// program that stops. The notice itself offers the upgrade dialog, which
+// upgrade_offer_test.go covers.
 // r restarts. The client has to come back, by itself, attached to the same
 // session on a daemon of the third build, with both panes, their names and
 // the first pane's history. A second client, attached beside it, has to
@@ -309,7 +311,7 @@ func copyExecutable(t *testing.T, src, dst string) {
 //
 // Frames of the notice, the dialog and the success line are saved as PNG
 // when TUIOS_E2E_FRAMES is set. See NEGATIVE_CONTROLS.md for the controls.
-func TestRestartTheDaemonFromTheVersionNotice(t *testing.T) {
+func TestRestartTheDaemonFromThePalette(t *testing.T) {
 	requireReal(t, "asserts on OS processes (pids, signals, /proc)")
 	const name = "e2e-restart-ui"
 	const last = 40
@@ -368,9 +370,9 @@ func TestRestartTheDaemonFromTheVersionNotice(t *testing.T) {
 	other := attachIn(t, base, name, startOpts{cols: 100, rows: 40})
 	otherPid := other.Pid()
 
-	notice := "The daemon runs dev. ctrl+b j restarts it."
+	notice := "The daemon runs another version, dev."
 	if err := term.WaitForText(notice, bootTimeout); err != nil {
-		t.Fatalf("ASSERTION: the client never showed the whole version notice: %v\n%s", err, term.Snapshot())
+		t.Fatalf("ASSERTION: the client never showed the version notice: %v\n%s", err, term.Snapshot())
 	}
 	if frames != "" {
 		savePNG(t, term.Screen(), shot.XTermPalette(), frames, "restart-notice")
@@ -378,14 +380,13 @@ func TestRestartTheDaemonFromTheVersionNotice(t *testing.T) {
 
 	copyExecutable(t, next, client)
 
-	row, col := findText(t, term, "The daemon runs dev.")
-	leftClick(t, term, col+2, row)
+	openPaletteRow(t, term, "restart the daemon", "Restart the daemon")
 	if err := term.WaitFor(func(s tuitest.Screen) bool {
 		text := s.Text()
 		return strings.Contains(text, "Restart the daemon") && strings.Contains(text, "These stop") &&
 			strings.Contains(text, `sleep in "sleeper" (session `+name+`)`)
 	}, bootTimeout); err != nil {
-		t.Fatalf("ASSERTION: a click on the notice did not open the dialog with the program that stops: %v\n%s", err, term.Snapshot())
+		t.Fatalf("ASSERTION: the palette row did not open the dialog with the program that stops: %v\n%s", err, term.Snapshot())
 	}
 	for _, want := range []string{
 		"Daemon now      dev",
@@ -393,7 +394,7 @@ func TestRestartTheDaemonFromTheVersionNotice(t *testing.T) {
 		"This window     " + restartMidVersion + "   (moves to " + syncNextVersion + " too)",
 		"Scroll to see more.", "Cancel", "r restart", "esc cancel",
 	} {
-		if !strings.Contains(term.Screen().Text(), want) {
+		if !hintIn(term.Screen().Text(), want) {
 			t.Errorf("ASSERTION: the dialog does not say %q\n%s", want, term.Snapshot())
 		}
 	}
@@ -409,7 +410,7 @@ func TestRestartTheDaemonFromTheVersionNotice(t *testing.T) {
 	if err := term.WaitFor(func(s tuitest.Screen) bool {
 		text := s.Text()
 		return strings.Contains(text, lastBusy) && strings.Contains(text, "These come back") &&
-			strings.Contains(text, "Cancel") && strings.Contains(text, "r restart")
+			strings.Contains(text, "Cancel") && hintIn(text, "r restart")
 	}, uiTimeout); err != nil {
 		t.Fatalf("ASSERTION: page down did not show the end of the plan with the answers: %v\n%s", err, term.Snapshot())
 	}

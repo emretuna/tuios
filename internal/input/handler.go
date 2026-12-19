@@ -60,6 +60,9 @@ func HandleInput(msg tea.Msg, o *app.OS) (tea.Model, tea.Cmd) {
 		if o.ReviewOpen() {
 			return handleReviewMouseClick(msg, o)
 		}
+		if o.HelpExplainerAt(msg.X, msg.Y) {
+			return o, nil
+		}
 		if o.ShowScrollbackBrowser {
 			result, cmd = handleScrollbackBrowserMouseClick(msg, o)
 		} else {
@@ -76,6 +79,7 @@ func HandleInput(msg tea.Msg, o *app.OS) (tea.Model, tea.Cmd) {
 			o.ReviewMouseDrag(msg.X, msg.Y)
 			return o, nil
 		}
+		o.HelpHoverAt(msg.X, msg.Y)
 		if o.ShowScrollbackBrowser {
 			result, cmd = handleScrollbackBrowserMouseMotion(msg, o)
 			return result, cmd
@@ -126,6 +130,15 @@ func HandleInput(msg tea.Msg, o *app.OS) (tea.Model, tea.Cmd) {
 			}
 			return o, nil
 		}
+		if o.HelpExplainerAt(msg.X, msg.Y) {
+			switch msg.Button {
+			case tea.MouseWheelUp:
+				o.HelpScroll(-3)
+			case tea.MouseWheelDown:
+				o.HelpScroll(3)
+			}
+			return o, nil
+		}
 		if o.ScreenshotPreviewOpen() {
 			result, cmd = handleScreenshotPreviewWheel(msg, o)
 		} else if o.ShowScrollbackBrowser {
@@ -168,6 +181,7 @@ func HandleInput(msg tea.Msg, o *app.OS) (tea.Model, tea.Cmd) {
 		}
 		if o.Mode == app.TerminalMode {
 			o.NotePaneKey()
+			o.NoteTyping("paste")
 			if msg.Content == "" {
 				return o, o.PasteImageOnEmptyPaste()
 			}
@@ -305,6 +319,10 @@ func HandleKeyPress(msg tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
 		o.CaptureKeyEvent(msg)
 	}
 
+	if hoverHelpKey(msg, o) {
+		return o, nil
+	}
+
 	if !o.Locked() && !o.WindowModeOff() && o.PressHoldKey(msg) {
 		return o, nil
 	}
@@ -390,6 +408,9 @@ func routeKey(msg tea.KeyPressMsg, o *app.OS) (*app.OS, tea.Cmd) {
 	}
 	if o.DaemonRestartOpen() {
 		return handleDaemonRestartInput(msg, o)
+	}
+	if o.UpgradeOfferOpen() {
+		return o, o.UpgradeOfferKey(msg.String())
 	}
 
 	if o.HintsOpen() {

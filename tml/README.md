@@ -211,7 +211,7 @@ parser keeps an unknown component in the tree, and the validator reports it.
 
 | Component | What it is | Attributes (required in bold) | Holds |
 | --- | --- | --- | --- |
-| `code` | Code, highlighted by lang. Also inline inside text. | `from` `lang` `lines` | text, kept as written |
+| `code` | Code, highlighted by lang. Also inline inside text. | `from` `lang` `lines` `value` | text, kept as written |
 | `diff` | A unified diff. | `lang` `layout` | text, kept as written |
 | `heading` | A heading. | `level` `role` | text and inline components |
 | `markdown` | Markdown text. | none | text, kept as written |
@@ -233,6 +233,7 @@ parser keeps an unknown component in the tree, and the validator reports it.
 
 | Component | What it is | Attributes (required in bold) | Holds |
 | --- | --- | --- | --- |
+| `data` | Fills a state path with the output of a command. It shows nothing. Only a file the person runs runs its commands. | **`bind`** **`cmd`** `every` `format` | nothing |
 | `column` | A column of a table. | `align` **`field`** `format` `sort` `title` | nothing |
 | `item` | One pair of a kv. | **`k`** `role` `v` | nothing |
 | `kv` | Key and value pairs in two aligned columns. A long value wraps under its value column. | none | `item` only |
@@ -266,6 +267,7 @@ parser keeps an unknown component in the tree, and the validator reports it.
 
 | Component | What it is | Attributes (required in bold) | Holds |
 | --- | --- | --- | --- |
+| `alert` | A notice with a tone, an icon, a bold title and a body. | `role` `title` | text and inline components |
 | `badge` | A short coloured tag. | `on-press` `role` | text and inline components |
 | `progress` | A progress bar. | `label` `role` **`value`** | nothing |
 | `spinner` | A busy mark. | `label` | nothing |
@@ -277,17 +279,33 @@ parser keeps an unknown component in the tree, and the validator reports it.
 | --- | --- | --- | --- |
 | `button` | A button. | `disabled` `key` `kind` `on-press` `submit` | text and inline components |
 | `checkbox` | A checkbox. | `bind` `disabled` `label` **`name`** `on-change` `required` `value` | nothing |
+| `combobox` | Picks one value from a list that the typed text filters. | `bind` `disabled` `label` **`name`** `on-change` **`options`** `placeholder` `required` `value` | nothing |
+| `date` | A day, picked on a month calendar. | `bind` `disabled` `label` **`name`** `on-change` `required` `value` | nothing |
+| `field` | Puts a label above one field, and help or an error under it. | `error` `help` `label` `required` | one block component |
 | `form` | Collects its fields into one value for submit. | `on-key` `on-submit` | block components |
 | `input` | A one-line text field. | `bind` `disabled` `label` `max` `min` **`name`** `numeric` `on-change` `pattern` `placeholder` `required` `value` | nothing |
+| `number` | A number with buttons that step it. | `bind` `decimals` `disabled` `label` `max` `min` **`name`** `on-change` `required` `step` `unit` `value` | nothing |
+| `radio` | Picks one value from a short list, with every choice in view. | `bind` `dir` `disabled` `label` **`name`** `on-change` **`options`** `required` `value` | nothing |
 | `select` | Picks one value from a list. | `bind` `disabled` `label` **`name`** `on-change` **`options`** `required` `value` | nothing |
 | `slider` | A number on a track. | `bind` `disabled` `label` `max` `min` **`name`** `on-change` `required` `step` `value` | nothing |
+| `tags` | A list of short values. Enter adds the typed text as a tag. | `bind` `disabled` `label` `max` **`name`** `on-change` `placeholder` `required` `value` | nothing |
 | `textarea` | A multiline text field. | `bind` `disabled` `label` **`name`** `on-change` `placeholder` `required` `rows` `value` | nothing |
 | `toggle` | An on and off switch. | `bind` `disabled` `label` **`name`** `on-change` `required` `value` | nothing |
+| `toggle-group` | Picks one value from a row of segments. | `bind` `disabled` `label` **`name`** `on-change` **`options`** `required` `value` | nothing |
+
+#### Navigation
+
+| Component | What it is | Attributes (required in bold) | Holds |
+| --- | --- | --- | --- |
+| `breadcrumb` | The path to the current place, one item a step. | **`items`** `on-select` | nothing |
+| `pagination` | The page numbers of a long list, with the current page marked. | `bind` `on-change` **`pages`** `value` | nothing |
+| `steps` | The steps of a task, with the done steps, the current step and the steps to come. | **`items`** `value` | nothing |
 
 #### Container
 
 | Component | What it is | Attributes (required in bold) | Holds |
 | --- | --- | --- | --- |
+| `accordion` | Sections that open and close. Enter or a click on a title opens it. | **`items`** `multi` `open` | nothing |
 | `card` | A titled box, in the cockpit card style. | `fold` `meta` `on-press` `role` `title` | block components |
 | `modal` | A box over the surface that holds focus while open. | **`open`** `title` | block components |
 | `tab` | One tab of tabs. | **`id`** **`title`** | block components |
@@ -373,6 +391,8 @@ calls separated by `;`.
 | `copy(expr)` | Host | Puts text on the clipboard. |
 | `open('file:path')` | Host | Opens a file under the owner's files folder. |
 | `pane('verb', {...})` | Host | Runs `focus`, `new-window` or `send-text` under the owner's grants. |
+| `run('path', cmd)` | Host | Runs a command and writes its output to the path. A list such as `['git', 'log', state.branch]` runs with no shell. Only a file the person runs runs commands. |
+| `refresh('path')` | Host | Runs the `data` command that fills the path again. |
 
 `ParseActions` parses and checks an action attribute. The renderer runs the
 local actions and sends the rest to the owner or the host.
